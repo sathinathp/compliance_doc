@@ -44,7 +44,7 @@ async function login(email) {
   const r = await fetch(`${base}/api/login`, { method: 'POST', body: JSON.stringify({ email, password: 'demo1234' }) });
   const cookie = r.headers.get('set-cookie').split(';')[0];
   const call = async (m, p, b) => { const x = await fetch(base + p, { method: m, headers: { cookie, 'x-aegis-client': 'web' }, body: b ? JSON.stringify(b) : undefined }); return { status: x.status, text: await x.clone().text(), data: await x.json().catch(() => null) }; };
-  return { get: (p) => call('GET', p), post: (p, b = {}) => call('POST', p, b) };
+  return { cookie, get: (p) => call('GET', p), post: (p, b = {}) => call('POST', p, b) };
 }
 const up = (name, mime, bytes) => ({ name, mime, data: Buffer.from(bytes).toString('base64') });
 test.before(async () => {
@@ -55,6 +55,8 @@ test.before(async () => {
   process.env.AEGIS_LLM_BASE_URL = `http://127.0.0.1:${fake.address().port}/anthropic/v1/messages`;
   await start(0, { loop: false }); base = `http://127.0.0.1:${server.address().port}`;
   admin = await login('sathinath@bluebix.demo'); hr = await login('hr@bluebix.demo');
+  // Providers set on the server are used only after the workspace approves them, as an administrator would.
+  for (const provider of ['deepseek', 'anthropic']) assert.equal((await admin.post('/api/ai/approve', { provider, approved: true })).status, 200);
 });
 test.after(() => { server.close(); fake.close(); try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); } catch {} setTimeout(() => process.exit(0), 50); });
 
@@ -322,6 +324,7 @@ test('Claude reads evidence first, and DeepSeek answers when Claude fails, only 
   const worker = db.get("SELECT * FROM workers WHERE name LIKE 'Elena%'");
   const upload = (file) => admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, control_key: 'CTRL-HC-ACLS', file });
   try {
+    await admin.post('/api/ai/fallback', { approved: false });
     let status = (await admin.get('/api/ai')).data;
     assert.equal(status.provider, 'anthropic');
     assert.deepEqual(status.fallback, { provider: 'deepseek', provider_label: 'DeepSeek', model: 'deepseek-flash', approved: false, approved_by: null, approved_at: null });
@@ -379,7 +382,7 @@ test('Claude reads evidence first, and DeepSeek answers when Claude fails, only 
     await upload(up('revoked.txt', 'text/plain', `ACLS Provider\nName: ${worker.name}\nCard No: AC-1003`));
     assert.deepEqual(calls.map((c) => c.body.model), ['claude-haiku-4-5-20251001']);
   } finally {
-    await admin.post('/api/ai/fallback', { approved: false });
+    await admin.post('/api/ai/approve', { provider: 'deepseek', approved: true });
     failModel = null; down = false;
     for (const k of Object.keys(env)) delete process.env[k];
   }
@@ -767,4 +770,79 @@ test('a move is offered only when the name on the document is exactly one other 
   assert.equal(moveTarget(null, { ...ev, holder_name: 'Jordan Smith' }, { workers }), null, 'nobody by that name');
   assert.equal(moveTarget(null, { ...ev, status: 'accepted' }, { workers }), null, 'only documents waiting for review');
   assert.equal(moveTarget(null, { ...ev, subject_type: 'entity' }, { workers }), null);
+});
+
+test('every AI call and every document held back is in the AI call log, with no content', async () => {
+  process.env.DEEPSEEK_API_KEY = KEY;
+  const worker = db.get("SELECT * FROM workers WHERE name LIKE 'Elena%'");
+  const t = worker.tenant_id;
+  try {
+    assert.equal((await hr.get('/api/ai/log')).status, 403, 'administrators only');
+    assert.equal((await hr.get('/api/ai/overview')).status, 403);
+    reply = { doc_type: 'acls_card', holder_name: worker.name, doc_number: 'LOG-7781', confidence: 0.9 };
+    await admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, control_key: 'CTRL-HC-ACLS', file: up('acls-log.png', 'image/png', [137, 80, 78, 71, 71]) });
+    let row = (await admin.get('/api/ai/log')).data.rows[0];
+    assert.equal(row.purpose, 'document'); assert.equal(row.outcome, 'answered'); assert.equal(row.provider, 'deepseek');
+    assert.equal(row.subject_name, worker.name); assert.equal(row.about, 'ACLS provider card upload');
+    assert.equal(row.sent_kind, '1 picture'); assert.ok(row.sent_bytes > 0);
+    assert.ok(!JSON.stringify(db.all('SELECT * FROM ai_calls')).includes('LOG-7781'), 'what the AI read is never stored in the log');
+
+    await admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, control_key: 'CTRL-IMM-I9', file: up('i9-log.png', 'image/png', [137, 80, 78, 71, 72]) });
+    row = (await admin.get('/api/ai/log?outcome=held_back')).data.rows[0];
+    assert.equal(row.outcome, 'withheld'); assert.equal(row.provider, null); assert.match(row.reason, /I-9 records are blocked/);
+
+    guidance = null; classification = 'coverage';
+    await admin.post('/api/chat', { text: 'could you puzzle that out for me?', chat_id: null });
+    row = (await admin.get('/api/ai/log?purpose=chat')).data.rows[0];
+    assert.equal(row.purpose, 'chat'); assert.equal(row.actor, 'Sathinath'); assert.equal(row.sent_kind, 'Text');
+
+    const overview = (await admin.get('/api/ai/overview')).data;
+    assert.ok(overview.summary.calls >= 2 && overview.summary.held_back >= 1);
+    assert.equal(overview.chain.ok, true);
+    const csv = await fetch(`${base}/api/ai/log.csv`, { headers: { cookie: admin.cookie } });
+    assert.match(csv.headers.get('content-type'), /text\/csv/);
+    assert.match((await csv.text()).split('\r\n')[0], /^Entry,Time \(UTC\),Purpose,/);
+
+    // A changed entry shows: the chain no longer verifies.
+    const first = db.get('SELECT seq, provider FROM ai_calls WHERE tenant_id=? ORDER BY seq LIMIT 1', t);
+    db.run('UPDATE ai_calls SET provider=? WHERE tenant_id=? AND seq=?', 'someone-else', t, first.seq);
+    assert.equal((await admin.get('/api/ai/overview')).data.chain.ok, false);
+    db.run('UPDATE ai_calls SET provider=? WHERE tenant_id=? AND seq=?', first.provider, t, first.seq);
+    assert.equal((await admin.get('/api/ai/overview')).data.chain.ok, true);
+  } finally { delete process.env.DEEPSEEK_API_KEY; }
+});
+
+test('AI runs only with an approved main provider, and an administrator can pause it', async () => {
+  process.env.DEEPSEEK_API_KEY = KEY;
+  const worker = db.get("SELECT * FROM workers WHERE name LIKE 'Elena%'");
+  const upload = (n) => admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, control_key: 'CTRL-HC-ACLS', file: up(`acls-gate-${n}.png`, 'image/png', [137, 80, 78, 71, 80 + n]) });
+  reply = { doc_type: 'acls_card', holder_name: worker.name, confidence: 0.9 };
+  try {
+    assert.equal((await hr.post('/api/ai/pause', { paused: true })).status, 403);
+    assert.equal((await hr.post('/api/ai/approve', { provider: 'deepseek', approved: false })).status, 403);
+
+    let s = (await admin.post('/api/ai/pause', { paused: true })).data;
+    assert.equal(s.paused, true); assert.equal(s.active, false);
+    calls = []; await upload(1);
+    assert.equal(calls.length, 0, 'nothing is sent while AI is paused');
+    const held = (await admin.get('/api/ai/log?outcome=held_back')).data.rows[0];
+    assert.equal(held.reason, 'AI is paused for this workspace.', 'the log shows the document was held back');
+    s = (await admin.post('/api/ai/pause', { paused: false })).data;
+    assert.equal(s.active, true);
+    calls = []; await upload(2);
+    assert.equal(calls.length, 1);
+
+    s = (await admin.post('/api/ai/approve', { provider: 'deepseek', approved: false })).data;
+    assert.equal(s.main_approved, false); assert.equal(s.active, false);
+    calls = []; await upload(3);
+    assert.equal(calls.length, 0, 'a main provider set on the server is not used until the workspace approves it');
+    assert.equal((await admin.post('/api/ai/approve', { provider: 'nobody', approved: true })).status, 400);
+    s = (await admin.post('/api/ai/approve', { provider: 'deepseek', approved: true })).data;
+    assert.equal(s.main_approved, true); assert.equal(s.main_approved_by, 'Sathinath');
+    for (const type of ['AI_PAUSED', 'AI_RESUMED', 'AI_PROVIDER_REVOKED', 'AI_PROVIDER_APPROVED']) assert.ok(db.get('SELECT 1 AS x FROM audit_log WHERE type=?', type), type);
+  } finally {
+    await admin.post('/api/ai/pause', { paused: false });
+    await admin.post('/api/ai/approve', { provider: 'deepseek', approved: true });
+    delete process.env.DEEPSEEK_API_KEY;
+  }
 });

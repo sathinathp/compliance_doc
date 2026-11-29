@@ -4,6 +4,9 @@ const sandbox = require('./lib/sandbox');
 const W = require('./lib/workspace');
 const CoworkerPolicy = require('./coworker-policy');
 const AiPolicy = require('./ai-policy');
+const Templates = require('./templates');
+const Checklist = require('./checklist');
+const AiLog = require('./ai-log');
 const db = require('./lib/db'), { clock, id, sha256, token, j, count, US_STATES, hashPassword, checkPassword } = require('./lib/util');
 const docread = require('./lib/docread');
 const P = require('./platform'), R = require('./registry'), E = require('./engine'), Ev = require('./evidence'), C = require('./connectors'), V = require('./views'), Chat = require('./chat'), llm = require('./llm'), mock = require('./mock-hrms'), channels = require('./channels'), Slack = require('./slack'), Email = require('./email'), SSO = require('./sso');
@@ -143,12 +146,24 @@ add('POST', '/api/submit/:token', async ({ p, body }) => {
   if (n > 20) throw new HttpError(429, 'Too many uploads. Please contact your coordinator.');
   const c = tokenCase(p.token), f = file(body);
   const ev = await Ev.intake(c.tenant_id, { subject_type: c.subject_type, subject_id: c.subject_id, control_key: c.control_key, ...f, source: 'secure_link', case_id: c.id }, { name: c.subject_name });
-  // A worker is told plainly when they sent something Aegis already has, so they do not send it again.
+  return { received: true, status: workerUploadText(ev) };
+}, { public: true });
+// A worker is told plainly when they sent something Aegis already has, so they do not send it again.
+// checked: the worker's checks already ran again (the checklist does this), so nothing is "being rerun".
+function workerUploadText(ev, checked = false) {
   const done = ev.status === 'accepted' || ev.status === 'covered';
-  const status = ev.duplicate ? (done ? 'We already have this file, and it is accepted. There is nothing more to do.' : 'We already have this file. It is waiting for review, so there is no need to send it again.')
+  return ev.duplicate ? (done ? 'We already have this file, and it is accepted. There is nothing more to do.' : 'We already have this file. It is waiting for review, so there is no need to send it again.')
     : ev.status === 'covered' ? 'Thanks. This document is already on file and accepted, so there is nothing more to do.'
-      : ev.status === 'accepted' ? 'Your document was accepted and the check is being rerun.' : 'Thanks. Your document was received and is waiting for review.';
-  return { received: true, status };
+      : ev.status === 'accepted' ? (checked ? 'Thanks. Your document was accepted.' : 'Your document was accepted and the check is being rerun.') : 'Thanks. Your document was received and is waiting for review.';
+}
+// The worker's checklist from a combined email: every open request behind one personal link.
+add('GET', '/api/checklist/:token', ({ p, res }) => { res.setHeader('Cache-Control', 'no-store'); return Checklist.view(p.token); }, { public: true });
+add('POST', '/api/checklist/:token/:case_id', async ({ p, body, res }) => {
+  const k = sha256('checklist:' + p.token), n = (limits.get(k) || 0) + 1; limits.set(k, n);
+  if (n > 60) throw new HttpError(429, 'Too many uploads. Please contact your compliance team.');
+  const ev = await Checklist.upload(p.token, p.case_id, file(body));
+  res.setHeader('Cache-Control', 'no-store');
+  return { received: true, status: workerUploadText(ev, true), checklist: Checklist.view(p.token) };
 }, { public: true });
 
 // ---- webhooks: authenticated by signature, not by session
@@ -581,7 +596,7 @@ add('GET', '/api/ai', ({ t, user }) => { P.assertAdmin(user); return llm.status(
 add('POST', '/api/ai', async ({ t, user, body }) => {
   P.assertAdmin(user);
   const cfg = llm.providerConfig(body, user);
-  try { await llm.test(t, cfg); } catch (e) { throw new HttpError(422, e.name === 'TimeoutError' ? 'The AI provider timed out.' : e.message); }
+  try { await llm.test(t, cfg, user); } catch (e) { throw new HttpError(422, e.name === 'TimeoutError' ? 'The AI provider timed out.' : e.message); }
   llm.save(t, cfg);
   P.audit(t, 'AI_CONFIGURED', 'AI engine', `AI provider set to ${llm.PROVIDERS[cfg.provider].label}. Document sharing approved by ${user.name}.`, user);
   return llm.status(t);
@@ -590,7 +605,7 @@ add('POST', '/api/ai/test', async ({ t, user }) => {
   P.assertAdmin(user);
   const s = llm.status(t);
   if (!s.configured) throw new HttpError(400, 'No AI key is set.');
-  if (!await llm.testSaved(t)) throw new HttpError(502, llm.lastError(t)?.message || 'The provider did not confirm the connection.');
+  if (!await llm.testSaved(t, user)) throw new HttpError(502, llm.lastError(t)?.message || 'The provider did not confirm the connection.');
   return { ok: true, provider: s.provider_label };
 });
 // The fallback provider gets the same documents as the main one, so each workspace approves it itself.
@@ -601,6 +616,40 @@ add('POST', '/api/ai/fallback', ({ t, user, body }) => {
   else P.audit(t, 'AI_FALLBACK_REVOKED', 'AI engine', 'Fallback AI provider turned off. Only the main provider receives documents and questions.', user);
   return llm.status(t);
 });
+// ---- Message templates: the company's approved wording for requests, reminders and escalations.
+add('GET', '/api/templates', ({ t, user }) => { P.assertAdmin(user); return Templates.view(t); });
+add('POST', '/api/templates/approve', ({ t, user, body }) => { P.assertAdmin(user); return Templates.approve(t, user, body?.confirmed); });
+add('GET', '/api/templates/:kind/preview', ({ t, user, p, res }) => { P.assertAdmin(user); res.setHeader('Cache-Control', 'no-store'); return Templates.preview(t, p.kind); });
+add('POST', '/api/templates/:kind/reset', ({ t, user, p }) => { P.assertAdmin(user); return Templates.reset(t, user, p.kind); });
+add('POST', '/api/templates/:kind', ({ t, user, p, body }) => { P.assertAdmin(user); return Templates.saveDraft(t, user, p.kind, body); });
+
+// ---- AI and data: approved providers, the pause switch and the AI call log, on one page.
+add('GET', '/api/ai/overview', ({ t, user }) => {
+  P.assertAdmin(user);
+  return { status: llm.status(t), documents: aiDocuments(t), summary: AiLog.summary(t), chain: AiLog.verify(t) };
+});
+add('POST', '/api/ai/approve', ({ t, user, body }) => {
+  P.assertAdmin(user);
+  const label = llm.setApproval(t, user, body?.provider, body?.approved);
+  if (body.approved) P.audit(t, 'AI_PROVIDER_APPROVED', 'AI engine', `${label} approved. Aegis may send this workspace's documents and coworker questions to it when AI is needed.`, user, { detail: { provider: body.provider } });
+  else P.audit(t, 'AI_PROVIDER_REVOKED', 'AI engine', `${label} approval removed. Nothing from this workspace is sent to it.`, user, { detail: { provider: body.provider } });
+  return llm.status(t);
+});
+add('POST', '/api/ai/pause', ({ t, user, body }) => {
+  P.assertAdmin(user);
+  llm.setPaused(t, user, body?.paused);
+  if (body.paused) P.audit(t, 'AI_PAUSED', 'AI engine', 'AI paused for this workspace. Nothing is sent to any AI provider; documents are read by a person.', user);
+  else P.audit(t, 'AI_RESUMED', 'AI engine', 'AI resumed for this workspace, with the approved providers only.', user);
+  return llm.status(t);
+});
+add('GET', '/api/ai/log', ({ t, user, q }) => { P.assertAdmin(user); return AiLog.search(t, q); });
+add('GET', '/api/ai/log.csv', ({ t, user, res }) => {
+  P.assertAdmin(user);
+  res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="aegis-ai-calls-${clock.today()}.csv"`, 'cache-control': 'no-store' });
+  res.end(AiLog.csv(t));
+  return res;
+});
+
 // Which document types may be sent to AI. Decided by Aegis before any file leaves the server.
 const aiDocuments = (t) => {
   const policy = AiPolicy.get(t);

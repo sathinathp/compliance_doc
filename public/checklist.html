@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your documents · Aegis</title>
+  <link rel="stylesheet" href="/worker-assets/tokens.css">
+  <link rel="stylesheet" href="/worker-assets/styles.css">
+  <link rel="stylesheet" href="/worker-assets/surfaces.css">
+</head>
+<body class="submit-page">
+  <main class="submit-card checklist-card">
+    <div class="upload-wordmark">
+      <span aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></span>
+      Aegis
+    </div>
+    <div aria-live="polite">
+      <h1 id="checklist-title">Your documents</h1>
+      <p id="checklist-info">Loading your checklist…</p>
+    </div>
+    <button id="reload" type="button" class="btn-card-outline" hidden>Try again</button>
+    <p id="checklist-progress" class="checklist-progress" hidden></p>
+    <ul id="checklist" class="checklist" hidden></ul>
+    <p id="checklist-foot" class="checklist-foot" hidden>PDF, Word document, photo or scan (iPhone photos too), email or .zip, up to 10 MB each. This link is personal to you; please don’t share it.</p>
+  </main>
+  <script src="/worker-assets/checklist.js"></script>
+</body>
+</html>

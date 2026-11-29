@@ -208,7 +208,8 @@ function withheldNote(reason) {
 
 // docTypes: what the requirement the file was uploaded for asks for. policy false skips the
 // workspace's AI document policy (only for the local reading report, which has no workspace).
-async function extract(t, buf, mime, name, { docTypes = [], policy = true } = {}) {
+// log: whose document this is, for the AI call log; without it nothing is logged.
+async function extract(t, buf, mime, name, { docTypes = [], policy = true, log = null } = {}) {
   const doc = await docread.read(buf, mime, name);
   const text = doc.text, flags = INJECTION.filter((re) => re.test(text)).map(() => 'embedded_instructions');
   const out = heuristicExtract(text), disagreements = [], notOnPage = [], scanRead = [], ambiguous = [];
@@ -217,7 +218,12 @@ async function extract(t, buf, mime, name, { docTypes = [], policy = true } = {}
   let aiRead = false, aiNote = doc.kind === 'unsupported' ? doc.note : null;
   // Decided before anything is sent: a document this workspace keeps from AI never leaves Aegis.
   const aiWithheld = policy && llm.enabled(t) && doc.kind !== 'unsupported' ? AiPolicy.withheld(AiPolicy.get(t), possibleTypes(docTypes, text)) : null;
-  if (aiWithheld) aiNote = withheldNote(aiWithheld);
+  if (aiWithheld) {
+    aiNote = withheldNote(aiWithheld);
+    llm.heldBack(t, log, 'withheld', aiWithheld === 'unidentified' ? 'Unidentified document: this workspace only sends identified documents to AI.' : `${capital(docName(aiWithheld))}s are blocked from AI in this workspace.`);
+  }
+  // Paused by an administrator: nothing is sent, and the log shows this document was held back.
+  else if (llm.pausedWithProvider(t) && doc.kind !== 'unsupported') llm.heldBack(t, log, 'withheld', 'AI is paused for this workspace.');
   else if (llm.enabled(t) && doc.kind !== 'unsupported') {
     const ask = { type: 'text', text: 'Record the fields shown on this document.' };
     const picture = (data, mediaType) => ({ type: 'image', source: { type: 'base64', media_type: mediaType, data: data.toString('base64') } });
@@ -236,8 +242,9 @@ async function extract(t, buf, mime, name, { docTypes = [], policy = true } = {}
       aiNote = doc.kind === 'image' ? 'Document images are disabled for this AI model. A person needs to confirm the fields.'
         : doc.kind === 'pdf' ? 'This is a scanned PDF, which the selected AI provider cannot read. A person needs to confirm the fields.'
           : 'This file type cannot be read by AI. A person needs to confirm the fields.';
+      llm.heldBack(t, log, 'not_sent', 'The approved AI providers cannot read this kind of file.');
     } else {
-      const r = await llm.callTool(t, AI_INSTRUCTIONS, content, 'record_fields', FIELD_SCHEMA);
+      const r = await llm.callTool(t, AI_INSTRUCTIONS, content, 'record_fields', FIELD_SCHEMA, { log: log && { ...log, fixed_text: [ask.text] } });
       if (r) {
         aiRead = !text;
         const c = Math.min(+r.confidence || 0.7, 0.92);
@@ -452,7 +459,8 @@ async function intakeOne(t, { subject_type, subject_id, control_key, filename, m
       : `${filename} is the same file as ${dupe.filename}, already on record. Nothing new was saved.`, actor, { case_id: case_id || dupe.case_id, detail: { sha256: hash, evidence_id: dupe.id } });
     return { ...dupe, copies_json: JSON.stringify(copies), duplicate: true };
   }
-  const x = await extract(t, data, mime, filename, { docTypes: hinted?.evidence?.doc_types || [] });
+  const log = { purpose: 'document', subject_type, subject_id, subject_name: subject.name, about: hinted ? `${hinted.name} upload` : 'Document upload', actor: actor?.type === 'user' ? actor.name : source === 'secure_link' ? 'Worker upload link' : actor?.name || null };
+  const x = await extract(t, data, mime, filename, { docTypes: hinted?.evidence?.doc_types || [], log });
   // A file Aegis cannot open is not kept: there is nothing in it to review. The person is told why
   // straight away ("Not uploaded") and can upload a readable copy.
   if (x.kind === 'unsupported') throw new HttpError(422, x.aiNote);

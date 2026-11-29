@@ -17,7 +17,7 @@ const db = new DatabaseSync(sqlitePath);
 const tables = [
   'meta', 'tenants', 'users', 'entities', 'facilities', 'workers', 'assignments',
   'packs', 'tenant_packs', 'control_changes', 'cases', 'case_notes', 'evidence',
-  'evaluations', 'actions', 'approvals', 'messages', 'submission_tokens', 'events',
+  'evaluations', 'actions', 'approvals', 'messages', 'submission_tokens', 'worker_links', 'ai_calls', 'events',
   'jobs', 'schedules', 'connectors', 'imports', 'dashboards', 'notices',
   'coworker_policies', 'coworker_chats', 'chat_messages', 'baselines', 'manual_support', 'counters', 'audit_log'
 ];

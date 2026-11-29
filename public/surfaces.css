@@ -337,3 +337,26 @@
 .auth-identity b { display: block; font-size: 14px; color: var(--gray-900); overflow-wrap: anywhere; }
 .auth-identity small { display: block; font-size: 12.5px; color: var(--gray-600); }
 .auth-identity .auth-text-btn { grid-column: 2; justify-self: start; margin-top: 4px; }
+
+/* Worker checklist (one link for several documents). Same card as the single upload page, a little wider. */
+.submit-card.checklist-card { width: min(100%, 560px); }
+#checklist-info { font-size: var(--fs-14); line-height: 1.55; color: var(--surface-secondary); margin: 10px 0 18px; max-width: 56ch; }
+.checklist-progress { margin: 0 0 10px; font-size: var(--fs-13); font-weight: 620; color: var(--surface-secondary); }
+.checklist { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--gray-200); }
+.checklist-item { padding: 16px 0; border-bottom: 1px solid var(--gray-200); }
+.checklist-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.checklist-head strong { font-size: var(--fs-14); }
+.checklist-head .pill { flex: none; }
+.checklist-sub { margin: 3px 0 0; font-size: var(--fs-13); line-height: 1.5; color: var(--surface-secondary); }
+.checklist-item.is-accepted strong { color: var(--surface-secondary); }
+.submit-card .checklist-form { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+.submit-card .checklist-form input[type=file] { flex: 1; padding: 8px; }
+.submit-card .checklist-form .btn-submit-green { width: auto; margin-top: 0; min-height: 38px; padding: 0 16px; flex: none; }
+.checklist-result { margin: 10px 0 0; font-size: var(--fs-13); color: var(--pass-fg); }
+.checklist-error { margin: 10px 0 0; font-size: var(--fs-13); color: var(--fail-fg); }
+.checklist-foot { margin: 16px 0 0; font-size: var(--fs-12); line-height: 1.5; color: var(--surface-muted); }
+.checklist-card .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 480px) {
+  .submit-card .checklist-form { flex-direction: column; align-items: stretch; }
+  .submit-card .checklist-form .btn-submit-green { width: 100%; }
+}

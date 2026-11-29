@@ -2,7 +2,7 @@
 // Demo data only (AEGIS_DEMO=1). Everything goes through the real services.
 const crypto = require('crypto');
 const db = require('./lib/db'), { clock, id, addDays, hashPassword } = require('./lib/util');
-const P = require('./platform'), R = require('./registry'), E = require('./engine'), C = require('./connectors'), Ev = require('./evidence'), mock = require('./mock-hrms'), { latestDuePeriod } = require('./evaluator');
+const P = require('./platform'), R = require('./registry'), E = require('./engine'), C = require('./connectors'), Ev = require('./evidence'), mock = require('./mock-hrms'), { latestDuePeriod } = require('./evaluator'), Templates = require('./templates');
 const DEMO_PASSWORD = 'demo1234';
 function tenant(slug, name, kind) {
   const t = { id: id('ten'), slug, name, kind, webhook_secret: crypto.randomBytes(24).toString('hex'), created_at: clock.iso() };
@@ -52,6 +52,8 @@ async function seed() {
   Ev.seedAccepted(b.id, 'entity', staffing.id, { doc_type: 'payroll_filing_receipt', entity_name: staffing.name, period });
   for (const k of Object.keys(owners)) R.activatePack(b.id, admin, k, { owner_user_id: owners[k].id, reviewed: true });
   await P.drain();
+  // Automatic requests need approved wording. In the demo, its administrator approves the defaults.
+  Templates.approve(b.id, admin, true);
   for (const k of ['healthcare', 'onboarding']) {
     for (const c of db.all('SELECT * FROM cases WHERE tenant_id=? AND pack_key=? AND closed_at IS NULL', b.id, k)) E.recordVerdict(b.id, owners[k], c, 'confirmed', 'Demo seed');
     E.setMode(b.id, owners[k], k, 'auto');

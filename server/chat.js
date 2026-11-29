@@ -343,11 +343,14 @@ async function handle(t, user, text, { source = 'web', requestedChatId } = {}) {
   const previous = previousTopic(selected?.id, t, user, before);
   let plan = action ? { intent: action } : !confirmation ? Conversation.readPlan(text, previous) : null;
   if (!confirmation && !plan && llm.enabled(t)) {
-    if (!Policy.reserveAiCall(t, source)) plan = { intent: 'ai_limited' };
-    else {
+    const log = { purpose: 'chat', actor: user.name, about: source === 'slack' ? 'Coworker question in Slack' : 'Coworker question' };
+    if (!Policy.reserveAiCall(t, source)) {
+      plan = { intent: 'ai_limited' };
+      llm.heldBack(t, log, 'limited', 'The workspace’s daily AI limit was reached.');
+    } else {
       const recent = priorQuestions(selected?.id, t, user, before);
       const input = JSON.stringify({ current_message: text, recent_questions: recent, previous_topic: previous });
-      const result = await llm.callTool(t, Conversation.AI_INSTRUCTIONS, [{ type: 'text', text: input }], 'classify', Conversation.AI_SCHEMA, { timeoutMs: 8000 });
+      const result = await llm.callTool(t, Conversation.AI_INSTRUCTIONS, [{ type: 'text', text: input }], 'classify', Conversation.AI_SCHEMA, { timeoutMs: 8000, log });
       plan = result ? Conversation.aiPlan(result) : { intent: 'ai_unavailable' };
     }
   }

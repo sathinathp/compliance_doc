@@ -1,6 +1,6 @@
 'use strict';
 // Channels: Slack, Email (SMTP / Resend), and In-App Outbox.
-const db = require('./lib/db'), { clock, id, j, sha256 } = require('./lib/util'), slack = require('./slack'), Email = require('./email');
+const db = require('./lib/db'), { clock, id, j, sha256 } = require('./lib/util'), slack = require('./slack'), Email = require('./email'), Templates = require('./templates');
 const hooks = { failNext: 0 };
 
 let nodemailer = null;
@@ -27,7 +27,7 @@ function getTransporter() {
   return cachedTransporter;
 }
 
-// `ownHtml` is a finished HTML version; without it, SMTP wraps the text in the request layout below.
+// `ownHtml` is a finished HTML version; without it, the text becomes simple, escaped HTML.
 async function sendEmail(to, subject, text, ownHtml) {
   // 1. Resend API
   if (process.env.RESEND_API_KEY) {
@@ -49,27 +49,7 @@ async function sendEmail(to, subject, text, ownHtml) {
   const transporter = getTransporter();
   if (transporter) {
     const from = process.env.EMAIL_FROM || process.env.SMTP_FROM || process.env.SMTP_USER || 'compliance@aegis.app';
-    const linkMatch = text.match(/https?:\/\/[^\s]+/);
-    const html = ownHtml || `
-      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px; background: #ffffff;">
-        <div style="margin-bottom: 20px;">
-          <h2 style="color: #0f172a; margin: 0 0 8px 0; font-size: 20px;">Aegis Compliance Coworker</h2>
-          <p style="color: #64748b; font-size: 14px; margin: 0;">Automated Compliance Notice</p>
-        </div>
-        <div style="line-height: 1.6; color: #334155; font-size: 15px; margin-bottom: 24px; white-space: pre-line;">
-          ${text.replace(/(https?:\/\/[^\s]+)/g, '')}
-        </div>
-        ${linkMatch ? `
-        <div style="margin: 28px 0;">
-          <a href="${linkMatch[0]}" style="display: inline-block; background-color: #059669; color: #ffffff; text-decoration: none; padding: 12px 24px; font-weight: 600; border-radius: 6px; font-size: 15px;">
-            Upload Required Document
-          </a>
-          <p style="font-size: 12px; color: #94a3b8; margin-top: 10px;">Or copy and paste this link in your browser: <br><a href="${linkMatch[0]}" style="color: #2563eb;">${linkMatch[0]}</a></p>
-        </div>` : ''}
-        <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;">
-        <p style="font-size: 12px; color: #94a3b8; margin: 0;">This is an automated request from your organization's compliance team. Please do not reply directly to this email.</p>
-      </div>
-    `;
+    const html = ownHtml || Email.simpleHtml(text);
     const info = await transporter.sendMail({ from, to, subject, text, html });
     return info.messageId || 'smtp-ok';
   }
@@ -99,8 +79,10 @@ async function deliver(tenant, action, maySend = () => true) {
   // then the server's email service, if one is set up.
   else if (action.recipient_email || (!Object.hasOwn(action, 'recipient_email') && action.recipient?.includes('@'))) {
     const to = action.recipient_email || action.recipient;
-    const emailRef = await Email.send(tenant.id, { to, subject: action.subject, text: action.body })
-      .then((ref) => ref ?? sendEmail(to, action.subject, action.body)).catch((e) => {
+    // The same email either way: the company's name at the top, the message, and a button for the link.
+    const html = Templates.emailHtml(tenant.name, action.body);
+    const emailRef = await Email.send(tenant.id, { to, subject: action.subject, text: action.body, html })
+      .then((ref) => ref ?? sendEmail(to, action.subject, action.body, html)).catch((e) => {
       throw new Error(`Email to ${to} failed: ${e.message}`);
     });
     if (emailRef) {

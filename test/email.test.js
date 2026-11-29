@@ -137,7 +137,9 @@ test('SMTP is tested before saving, the password is never shown, and worker requ
   const sent = smtpSent.at(-1);
   assert.equal(sent.to, 'asha@northstar.test');
   assert.match(sent.html, /&lt;b&gt;today&lt;\/b&gt;/, 'text from records is escaped, not run as HTML');
-  assert.match(sent.html, /<a href="https:\/\/aegis.test\/submit\/abc">/);
+  assert.match(sent.html, /<a href="https:\/\/aegis.test\/submit\/abc"/);
+  assert.match(sent.html, /Northstar Care/, 'the email carries the company’s name');
+  assert.doesNotMatch(sent.html, /do not reply|Aegis Compliance Coworker/i);
   const msg = db.get("SELECT * FROM messages WHERE action_id='act_test_1'");
   assert.equal(msg.channel, 'email');
   assert.equal(msg.status, 'sent');

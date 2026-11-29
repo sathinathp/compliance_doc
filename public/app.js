@@ -144,6 +144,8 @@ const I = {
   audit: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
   metrics: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   setup: '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
+  ai: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+  templates: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
   integrations: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
   settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
 };
@@ -154,10 +156,10 @@ const NAV = [
   ['Records', [['workers', 'Workers'], ['checks', 'Checks'], ['packs', 'Compliance packs'], ['controls', 'Control rules']]],
   ['Reporting', [['dashboards', 'Dashboards'], ['reports', 'Reports'], ['audit', 'Audit history'], ['metrics', 'Pilot metrics']]],
 ];
-const NAV_ORG = [['setup', 'Company setup'], ['integrations', 'Connections'], ['settings', 'Settings']];
+const NAV_ORG = [['setup', 'Company setup'], ['integrations', 'Connections'], ['templates', 'Message templates'], ['ai', 'AI and data'], ['settings', 'Settings']];
 // Dashboards opens to its standard views (the ids match the built-in dashboards on the server).
 const DASH_VIEWS = [['builtin-readiness', 'Readiness'], ['builtin-expiring', 'Expiring soon'], ['builtin-gaps', 'Open gaps'], ['builtin-missing', 'Missing documents'], ['builtin-coverage', 'Coverage']];
-const HEAD = { overview: ['Workspace', 'Overview', 'Current status across activated packs, accepted evidence and open remediation.'], setup: ['Organization', 'Company setup', 'Get your organization ready: bring in your people, confirm requirements, and run the first check.'], cases: ['Workspace', 'Cases', 'Each gap moves from identified to closed. Only accepted evidence closes a case.'], approvals: ['Workspace', 'Approvals', 'Consequential actions wait here for an authorized person.'], evidence: ['Workspace', 'Evidence', 'AI proposes matches and fields. Uncertain documents go to a person.'], checks: ['Records', 'Checks', 'Every result has a reason, evidence references and a control version.'], workers: ['Records', 'Workers', 'Per-pack status for each worker. One pack never hides another.'], packs: ['Records', 'Compliance packs', 'Versioned packs reviewed and activated by an authorized person.'], controls: ['Records', 'Control rules', 'Draft, preview and approve changes before they take effect.'], integrations: ['Organization', 'Connections', 'Manage workforce sync, reporting channels, and message delivery.'], dashboards: ['Reporting', 'Dashboards', 'Readiness, expirations and gaps, counted from current checks.'], reports: ['Reporting', 'Reports', 'Reports to share with clients, auditors and managers.'], notices: ['Workspace', 'Tax notices', 'Letters from tax agencies and the replies Finance approves.'], metrics: ['Reporting', 'Pilot metrics', 'How the pilot is going, measured from Aegis records.'], audit: ['Reporting', 'Audit history', 'Every check, request and decision, in order. Entries cannot be edited or deleted.'], settings: ['Organization', 'Settings', 'Users, roles, reporting channel and schedules.'] };
+const HEAD = { overview: ['Workspace', 'Overview', 'Current status across activated packs, accepted evidence and open remediation.'], setup: ['Organization', 'Company setup', 'Get your organization ready: bring in your people, confirm requirements, and run the first check.'], cases: ['Workspace', 'Cases', 'Each gap moves from identified to closed. Only accepted evidence closes a case.'], approvals: ['Workspace', 'Approvals', 'Consequential actions wait here for an authorized person.'], evidence: ['Workspace', 'Evidence', 'AI proposes matches and fields. Uncertain documents go to a person.'], checks: ['Records', 'Checks', 'Every result has a reason, evidence references and a control version.'], workers: ['Records', 'Workers', 'Per-pack status for each worker. One pack never hides another.'], packs: ['Records', 'Compliance packs', 'Versioned packs reviewed and activated by an authorized person.'], controls: ['Records', 'Control rules', 'Draft, preview and approve changes before they take effect.'], integrations: ['Organization', 'Connections', 'Manage workforce sync, reporting channels, and message delivery.'], dashboards: ['Reporting', 'Dashboards', 'Readiness, expirations and gaps, counted from current checks.'], reports: ['Reporting', 'Reports', 'Reports to share with clients, auditors and managers.'], notices: ['Workspace', 'Tax notices', 'Letters from tax agencies and the replies Finance approves.'], metrics: ['Reporting', 'Pilot metrics', 'How the pilot is going, measured from Aegis records.'], audit: ['Reporting', 'Audit history', 'Every check, request and decision, in order. Entries cannot be edited or deleted.'], settings: ['Organization', 'Settings', 'Users, roles, reporting channel and schedules.'], ai: ['Organization', 'AI and data', 'Which AI providers may receive your documents and questions, which documents they may read, and a record of every call.'], templates: ['Organization', 'Message templates', 'The words Aegis uses when it writes to your workers and case owners. Workers only receive wording your company has approved.'] };
 
 // Ticked cases on the Cases page (ids). Cleared when the tab or page changes.
 const caseSel = new Set();
@@ -176,7 +178,7 @@ function lastUpload() {
 }
 function saveLastUpload(v) { try { localStorage.setItem(lastUploadKey(), JSON.stringify(v)); } catch { /* storage full or blocked: the upload window still showed it */ } }
 let navigation = 0;
-const adminRoutes = new Set(['setup', 'settings', 'audit', 'integrations']);
+const adminRoutes = new Set(['setup', 'settings', 'audit', 'integrations', 'templates', 'ai']);
 const canEdit = () => me.user.role !== 'viewer';
 // Tax notices belong to the payroll pack: Finance and administrators.
 const canFinance = () => me.user.is_admin || me.user.role === 'finance';
@@ -642,7 +644,7 @@ const AUDIT_LABEL = {
   FINDING_REVIEWED: 'Finding reviewed', EVIDENCE_MATCHED: 'Evidence matched', EVIDENCE_ACCEPTED: 'Evidence accepted', EVIDENCE_REJECTED: 'Evidence rejected', EVIDENCE_REVIEW: 'Sent to review', EVIDENCE_VIEWED: 'Evidence opened', EVIDENCE_DUPLICATE: 'Duplicate kept', EVIDENCE_COPY: 'Same file uploaded again', EVIDENCE_MOVED: 'Moved to the right person',
   APPROVAL_REQUESTED: 'Approval requested', APPROVAL_DECIDED: 'Decision made', APPROVAL_UPDATED: 'Approval updated', READINESS_REOPENED: 'Readiness reopened',
   MESSAGE_SENT: 'Message', DIGEST_SENT: 'Digest posted', DIGEST_OUTBOX: 'Digest saved', DIGEST_FAILED: 'Digest failed', CHAT_COMMAND: 'Coworker request', COWORKER_POLICY_UPDATED: 'Coworker policy updated',
-  AI_CONFIGURED: 'AI provider changed', AI_FALLBACK_APPROVED: 'Fallback AI approved', AI_FALLBACK_REVOKED: 'Fallback AI turned off', AI_FALLBACK: 'Fallback AI answered', AI_ERROR: 'AI failed', AI_DOCUMENTS_UPDATED: 'AI document reading changed',
+  AI_CONFIGURED: 'AI provider changed', AI_FALLBACK_APPROVED: 'Fallback AI approved', AI_FALLBACK_REVOKED: 'Fallback AI turned off', AI_FALLBACK: 'Fallback AI answered', AI_ERROR: 'AI failed', AI_DOCUMENTS_UPDATED: 'AI document reading changed', TEMPLATE_EDITED: 'Message template edited', AI_PROVIDER_APPROVED: 'AI provider approved', AI_PROVIDER_REVOKED: 'AI provider approval removed', AI_PAUSED: 'AI paused', AI_RESUMED: 'AI resumed', TEMPLATES_APPROVED: 'Message templates approved',
   WORKER_ADDED: 'Worker added', WORKER_UPDATED: 'Worker updated', ROSTER_IMPORT: 'Roster imported', ASSIGNMENT_CHANGED: 'Assignment changed', HRMS_EVENT: 'HRMS update', HRMS_SYNC: 'HRMS sync',
   PACK_ACTIVATED: 'Pack activated', PACK_MODE: 'Pack mode changed', CONTROL_DRAFTED: 'Rule drafted', DASHBOARD_CREATED: 'View saved', DASHBOARD_DELETED: 'View deleted', USER_ADDED: 'User added',
 };
@@ -1219,11 +1221,35 @@ const VIEWS = {
       </div>
     </div>`;
   },
+  async ai() {
+    scope(null);
+    const [o, log] = await Promise.all([api('/api/ai/overview'), api(aiLogUrl())]);
+    aiProviderLabels = Object.fromEntries(o.status.providers.map((x) => [x.key, x.label]));
+    aiLog = { rows: log.rows, more: log.has_more, total: log.total };
+    return h`<div class="stack">${aiStatusBar(o.status)}${aiProvidersPanel(o.status)}${aiActivityPanel(o)}${aiDocumentsPanel(o.documents)}</div>`;
+  },
+  async templates(arg) {
+    scope(null);
+    const v = await api('/api/templates');
+    const k = v.templates.find((x) => x.key === (arg || templateSel)) || v.templates[0];
+    templateSel = k.key;
+    const pv = await api(`/api/templates/${k.key}/preview`);
+    // The email is drawn in its own shadow root once the page is on screen, so the app's styles and the
+    // email's inline styles never mix. Its HTML comes from the server with every value escaped.
+    requestAnimationFrame(() => { const el = $('#templateEmail'); if (el && !el.shadowRoot) el.attachShadow({ mode: 'open' }).innerHTML = pv.html; });
+    return h`<div class="stack">${templateApproval(v)}
+      <div class="bottom-split-row template-layout">
+        <div class="split-card"><div class="split-card-header"><div><h3 class="split-title">Messages</h3><p class="muted small">In the order a case uses them.</p></div></div>
+          ${table(['Message', 'Sent to', 'Status'], v.templates.map((x) => h`<tr class="click${x.key === k.key ? ' selected' : ''}" data-act="selectTemplate" data-key="${x.key}"><td><button class="row-title" data-act="selectTemplate" data-key="${x.key}">${x.label}</button>${x.is_default ? '' : h` <span class="muted small">· your wording</span>`}<div class="muted small">${x.when}</div></td><td class="text-secondary">${x.audience === 'owner' ? 'Case owner' : 'Worker'}</td><td>${x.changed ? h`<span class="pill pill-warn">Not approved</span>` : h`<span class="pill pill-pass">Approved</span>`}</td></tr>`), '')}
+        </div>
+        ${templateEditor(k, pv, v)}
+      </div></div>`;
+  },
   async settings() {
     scope(null);
     if (!me.user.is_admin) return h`<div class="plain-card empty">Settings are available to administrators.</div>`;
-    const [users, hl, coworker, aiDocs] = await Promise.all([api('/api/users'), api('/api/health'), api('/api/coworker/settings'), api('/api/ai/documents')]);
-    return h`<div class="stack">${coworkerPolicyPanel(coworker)}${aiDocumentsPanel(aiDocs)}
+    const [users, hl, coworker] = await Promise.all([api('/api/users'), api('/api/health'), api('/api/coworker/settings')]);
+    return h`<div class="stack">${coworkerPolicyPanel(coworker)}
     ${card('Users & Roles', 'Roles limit which packs a person can act on. Immigration records are restricted. Deactivated people keep their history but cannot sign in.', table(['Person', 'Role', 'Status', num('Open cases'), ''], users.map((u) => h`<tr class="${u.disabled_at ? 'is-muted-row' : ''}"><td><strong>${u.name}</strong>${u.is_you ? h` <span class="pill pill-na">You</span>` : ''}<div class="case-sub">${u.email}</div></td><td>${roleName(u.role)}</td><td>${u.disabled_at ? h`<span class="pill pill-na">Deactivated</span>` : h`<span class="pill pill-pass">Active</span>`}</td><td class="num">${u.open_cases}</td><td class="row-action">${u.is_you ? h`<button class="btn-link-action" data-act="changePassword">Change your password</button>` : manageMenu([
       !u.disabled_at && h`<button role="menuitem" data-act="userRole" data-id="${u.id}" data-name="${u.name}" data-role="${u.role}">Change role</button>`,
       !u.disabled_at && h`<button role="menuitem" data-act="userPassword" data-id="${u.id}" data-name="${u.name}">Reset password</button>`,
@@ -1269,6 +1295,97 @@ function coworkerPolicyPanel({ policy, ai_calls_today, limits }) {
   `);
 }
 
+// ---- AI and data page
+let aiFilter = { purpose: '', outcome: '', q: '' }, aiLog = { rows: [], more: false, total: 0 }, aiProviderLabels = {};
+const aiLogUrl = (before) => `/api/ai/log?${new URLSearchParams(Object.entries({ ...aiFilter, before: before || '' }).filter(([, v]) => v)).toString()}`;
+const AI_PURPOSE = { document: 'Document reading', chat: 'Coworker question', connection_test: 'Connection test' };
+const AI_OUTCOME = { answered: ['Answered', 'pill-pass'], fallback: ['Backup answered', 'pill-warn'], failed: ['Failed', 'pill-fail'], withheld: ['Held back', 'pill-na'], limited: ['Daily limit', 'pill-na'], not_sent: ['Not sent', 'pill-na'] };
+const byteSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} bytes`);
+function aiStatusBar(s) {
+  const [title, text, tone, button] = s.paused
+    ? ['AI is paused', `Paused by ${s.paused_by} on ${dt(s.paused_at)} UTC. Nothing is sent to any AI provider; documents are read by a person.`, 'is-pending', h`<button type="button" class="btn-submit-green" data-act="aiPause" data-paused="false">Resume AI</button>`]
+    : !s.configured ? ['No AI provider is set up', 'The Aegis operator has not set an AI provider on this server. Documents are read by a person.', 'is-pending', '']
+      : !s.main_approved ? ['AI is off', `Approve ${s.provider_label} below to let Aegis read documents and answer questions with it. Until then, documents are read by a person.`, 'is-pending', '']
+        : ['AI is on', 'Documents and questions go only to the providers you approved, and every call is recorded below.', 'is-approved', h`<button type="button" class="btn-cancel" data-act="aiPause" data-paused="true">Pause AI</button>`];
+  return h`<div class="plain-card template-approval ${tone}"><div class="between"><div><strong>${title}</strong><p class="muted small">${text}</p></div>${button}</div></div>`;
+}
+function aiProvidersPanel(s) {
+  const rows = [
+    s.configured && { role: 'Main', note: 'Reads documents and answers coworker questions.', provider: s.provider, label: s.provider_label, model: s.model, approved: s.main_approved, by: s.main_approved_by, at: s.main_approved_at },
+    s.fallback && { role: 'Backup', note: 'Answers only when the main provider fails.', provider: s.fallback.provider, label: s.fallback.provider_label, model: s.fallback.model, approved: s.fallback.approved, by: s.fallback.approved_by, at: s.fallback.approved_at },
+  ].filter(Boolean);
+  return card('AI providers', 'The companies Aegis may send this workspace’s documents and questions to. The Aegis operator sets them up; your approval decides whether this workspace uses them.', h`
+    ${table(['Provider', 'Role', 'Approval', ''], rows.map((r) => h`<tr><td><strong>${r.label}</strong><div class="case-sub">${r.model}</div></td><td>${r.role}<div class="case-sub">${r.note}</div></td>
+      <td>${r.approved ? h`<span class="pill pill-pass">Approved</span><div class="case-sub">${r.by}, ${dt(r.at)} UTC</div>` : h`<span class="pill pill-warn">Not approved</span>`}</td>
+      <td class="row-action">${r.approved ? h`<button type="button" class="btn-link-action" data-act="aiApprove" data-provider="${r.provider}" data-label="${r.label}" data-approved="false">Remove approval</button>` : h`<button type="button" class="btn-submit-green" data-act="aiApprove" data-provider="${r.provider}" data-label="${r.label}" data-approved="true">Approve</button>`}</td></tr>`), ['No AI provider', 'Documents are read by a person until the Aegis operator sets up a provider.'])}
+    ${s.last_error ? h`<p class="small text-warn ai-last-error">Last problem: ${s.last_error.message}</p>` : ''}`);
+}
+function aiActivityPanel(o) {
+  const s = o.summary, c = o.chain;
+  const line = s.calls || s.held_back
+    ? `In the last ${s.days} days Aegis made ${plural(s.calls, 'AI call')}: ${s.answered} answered by the main provider, ${s.fallback} by the backup and ${s.failed} failed. ${plural(s.held_back, 'document or question was', 'documents or questions were')} held back.`
+    : `No AI calls in the last ${s.days} days.`;
+  const chips = [['', 'All'], ['answered', 'Answered'], ['fallback', 'Backup answered'], ['failed', 'Failed'], ['held_back', 'Held back']];
+  return card('AI activity', 'One entry each time Aegis sent something to an AI provider, or held it back. Documents, questions and answers are never stored here.', h`
+    <p class="small ai-summary">${line}</p>
+    <p class="small ai-chain"><span class="delivery tone-${c.ok ? 'pass' : 'fail'}"><i aria-hidden="true"></i>${c.ok ? `Record intact: all ${c.entries.toLocaleString('en-US')} entries are linked in order and unchanged.` : `The record was changed at entry ${c.broken_at_seq}.`}</span></p>
+    <div class="audit-filters">
+      <div class="chip-row" role="group" aria-label="Result">${chips.map(([k, l]) => h`<button type="button" class="chip${aiFilter.outcome === k ? ' on' : ''}" data-act="aiOutcome" data-k="${k}" aria-pressed="${aiFilter.outcome === k}">${l}</button>`)}</div>
+      <div class="audit-fields">
+        <input class="form-select" type="search" placeholder="Worker, document or person" aria-label="Search the AI activity" value="${aiFilter.q}" data-ai-field="q">
+        <select class="form-select" aria-label="Purpose" data-ai-field="purpose">${[['', 'All purposes'], ...Object.entries(AI_PURPOSE)].map(([k, l]) => h`<option value="${k}" ${aiFilter.purpose === k ? raw('selected') : ''}>${l}</option>`)}</select>
+      </div>
+    </div>
+    <div id="aiLogList">${aiLogList()}</div>`, h`<a class="btn-card-outline" href="/api/ai/log.csv" download>Export CSV</a>`);
+}
+function aiLogList() {
+  const rows = aiLog.rows.map((r) => {
+    const [label, tone] = AI_OUTCOME[r.outcome] || [words(r.outcome), 'pill-na'];
+    const nothing = ['withheld', 'limited', 'not_sent'].includes(r.outcome);
+    const who = r.subject_name || r.actor || '—';
+    return h`<tr><td class="nowrap"><time datetime="${r.ts}">${dt(r.ts)}</time></td><td>${AI_PURPOSE[r.purpose] || words(r.purpose)}</td>
+      <td><strong>${who}</strong><div class="case-sub">${r.about || ''}${r.subject_name && r.actor ? ` · by ${r.actor}` : ''}</div></td>
+      <td>${nothing ? h`<span class="muted">Nothing sent</span>` : h`${aiProviderLabels[r.provider] || r.provider}<div class="case-sub">${r.model || ''}</div>`}</td>
+      <td>${r.sent_kind ? h`${r.sent_kind}<div class="case-sub">${byteSize(r.sent_bytes)}</div>` : h`<span class="muted">—</span>`}</td>
+      <td><span class="pill ${tone}">${label}</span>${r.reason ? h`<div class="case-sub ai-reason">${r.reason.length > 140 ? `${r.reason.slice(0, 140)}…` : r.reason}</div>` : ''}</td></tr>`;
+  });
+  return h`${table(['When (UTC)', 'Purpose', 'About', 'Sent to', 'What was sent', 'Result'], rows, ['No AI activity yet', 'Each AI call, or document held back, appears here.'])}
+    ${aiLog.more ? h`<div class="load-more"><button type="button" class="btn-card-outline" data-act="aiMore">Load older entries</button></div>` : ''}`;
+}
+async function reloadAiLog() {
+  const res = await api(aiLogUrl());
+  aiLog = { rows: res.rows, more: res.has_more, total: res.total };
+  const list = $('#aiLogList'); if (!list) return;
+  list.innerHTML = render(aiLogList()); labelTableCells(list);
+}
+let templateSel = null;
+function templateApproval(v) {
+  const when = v.approved_at ? `${dt(v.approved_at)} UTC` : '';
+  const [title, text, button] = !v.approved
+    ? ['Not approved yet', 'Automatic requests stay off until an administrator reads and approves these messages.', 'Review and approve']
+    : v.pending_changes
+      ? ['Changes waiting for approval', `Aegis keeps sending version ${v.version}, approved by ${v.approved_by} on ${when}, until you approve the changes.`, 'Approve changes']
+      : [`Version ${v.version} approved`, `Approved by ${v.approved_by} on ${when}. Aegis uses this wording for every automatic message.`, null];
+  return h`<div class="plain-card template-approval ${v.approved && !v.pending_changes ? 'is-approved' : 'is-pending'}"><div class="between"><div><strong>${title}</strong><p class="muted small">${text}</p></div>${button ? h`<button type="button" class="btn-submit-green" data-act="templateApprove" data-version="${v.version + 1}" data-count="${v.templates.length}">${button}</button>` : ''}</div></div>`;
+}
+function templateEditor(k, pv, v) {
+  const names = k.allowed.map((p) => h`<li><code>{${p}}</code><span>${v.placeholders[p]}${k.required.includes(p) ? ' · required' : ''}</span></li>`);
+  return h`<section class="split-card template-editor" aria-labelledby="templateTitle">
+    <div class="inspector-head"><div><h3 class="split-title" id="templateTitle">${k.label}</h3><p class="muted small">${k.audience === 'owner' ? 'Sent to the case owner only.' : 'Sent to the worker from your connected company mailbox.'} ${k.when}</p></div></div>
+    <form class="stack template-form" data-form="template" data-kind="${k.key}">
+      <div class="form-group"><label class="form-label" for="tplSubject">Subject</label><input id="tplSubject" name="subject" class="form-select" maxlength="150" value="${k.subject}" required></div>
+      <div class="form-group"><label class="form-label" for="tplBody">Message</label><textarea id="tplBody" name="body" class="form-select template-body" rows="12" maxlength="3000" required>${k.body}</textarea>
+        <span class="subtext">Plain text. A link on its own line becomes a button in the email.</span></div>
+      <details class="template-placeholders"><summary>Placeholders for this message</summary><ul>${names}</ul></details>
+      <div class="row"><button class="btn-submit-green">Save draft</button>${k.is_default ? '' : h`<button type="button" class="btn-cancel" data-act="templateReset" data-kind="${k.key}">Reset to default</button>`}</div>
+    </form>
+    <div class="template-preview">
+      <div class="between"><h4>Preview</h4><span class="muted small">With a made-up worker, Jordan Lee</span></div>
+      <p class="small template-subject"><span class="muted">Subject</span> ${pv.subject}</p>
+      <div class="template-frame" id="templateEmail" role="document" aria-label="Email preview: ${k.label}"></div>
+    </div>
+  </section>`;
+}
 function aiDocumentsPanel(p) {
   return card('AI document reading', 'Choose which documents Aegis may send to the AI provider. Aegis decides before a file leaves the server; a document held back is read by a person.', h`
     <form data-form="aiDocuments" class="coworker-policy-form">
@@ -1440,7 +1557,8 @@ function filterOutbox() {
 
 function outboxRow(message) {
   const content = message.body || '';
-  const token = /\/submit\/([\w-]+)/.exec(content)?.[1];
+  // A single request links to one upload; a combined email links to the worker's checklist.
+  const [, kind, token] = /\/(submit|checklist)\/([\w-]+)/.exec(content) || [];
   const body = content.replace(/https?:\/\/\S+/g, '[link]');
   const label = { outbox: 'Outbox only', email: 'Email', slack: 'Slack' }[message.channel] || words(message.channel);
   const [tone, delivery] = message.channel === 'outbox' ? ['na', 'Kept in outbox']
@@ -1448,7 +1566,7 @@ function outboxRow(message) {
   return h`<tr data-channel="${message.channel}" data-search-text="${message.subject} ${message.recipient}"><td><strong>${message.subject}</strong><span class="outbox-preview">${body.length > 130 ? `${body.slice(0, 130).trimEnd()}…` : body}</span></td>
     <td>${message.recipient}</td><td class="outbox-time"><time datetime="${message.created_at}">${dt(message.created_at)}</time></td>
     <td class="nowrap"><span class="delivery tone-${tone}"><i aria-hidden="true"></i>${delivery}</span></td>
-    <td>${token ? h`<a class="btn-link-action" href="/submit/${token}" target="_blank" rel="noopener" aria-label="Open the upload link for ${message.subject} in a new tab">Upload link</a>` : ''}</td></tr>`;
+    <td>${token ? h`<a class="btn-link-action" href="/${kind}/${token}" target="_blank" rel="noopener" aria-label="Open the ${kind === 'checklist' ? 'checklist' : 'upload link'} for ${message.subject} in a new tab">${kind === 'checklist' ? 'Checklist' : 'Upload link'}</a>` : ''}</td></tr>`;
 }
 
 function connectorDialog(connector) {
@@ -1770,6 +1888,44 @@ const ACT = {
       return;
     }
     await api(`/api/workers/${el.dataset.id}/readiness-review`, {}); toast('Sent to Approvals.', 'success'); closeModal(); refresh();
+  },
+  async aiOutcome(el) {
+    aiFilter.outcome = el.dataset.k;
+    for (const b of document.querySelectorAll('[data-act="aiOutcome"]')) { const on = b === el; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+    await reloadAiLog();
+  },
+  async aiMore(el) {
+    el.disabled = true;
+    const res = await api(aiLogUrl(aiLog.rows.at(-1).seq));
+    aiLog = { rows: [...aiLog.rows, ...res.rows], more: res.has_more, total: res.total };
+    const list = $('#aiLogList'); list.innerHTML = render(aiLogList()); labelTableCells(list);
+  },
+  async aiPause(el) {
+    const paused = el.dataset.paused === 'true';
+    await api('/api/ai/pause', { paused });
+    toast(paused ? 'AI paused. Nothing is sent to any AI provider.' : 'AI resumed with the approved providers.', 'success');
+    refresh();
+  },
+  async aiApprove(el) {
+    if (el.dataset.approved !== 'true') {
+      await api('/api/ai/approve', { provider: el.dataset.provider, approved: false });
+      toast(`${el.dataset.label} approval removed. Nothing is sent to it.`, 'success');
+      return refresh();
+    }
+    openModal(`Approve ${el.dataset.label}?`, `Aegis will send this workspace’s document images and text, and coworker questions, to ${el.dataset.label} when AI is needed. Document types you blocked below stay on the server.`,
+      h`<form class="stack" data-form="aiApprove" data-provider="${el.dataset.provider}">
+        <label class="template-confirm"><input type="checkbox" name="confirmed" required> <span>Our company agrees to share these documents and questions with ${el.dataset.label}.</span></label>
+        <div class="row"><button class="btn-cancel" type="button" data-act="closeModal">Cancel</button><button class="btn-submit-green">Approve</button></div>
+      </form>`);
+  },
+  selectTemplate(el, ev) { ev?.stopPropagation(); location.hash = `templates/${el.dataset.key}`; },
+  async templateReset(el) { await api(`/api/templates/${el.dataset.kind}/reset`, {}); toast('Default wording restored. Approve the templates to use it.', 'success'); refresh(); },
+  templateApprove(el) {
+    openModal(`Approve version ${el.dataset.version}`, 'Aegis will use exactly this wording for every request, reminder, escalation and confirmation it sends for your company.',
+      h`<form class="stack" data-form="templateApprove">
+        <label class="template-confirm"><input type="checkbox" name="confirmed" required> <span>I have read all ${el.dataset.count} messages and their previews.</span></label>
+        <div class="row"><button class="btn-cancel" type="button" data-act="closeModal">Cancel</button><button class="btn-submit-green">Approve</button></div>
+      </form>`);
   },
   selectEvidence(el, ev) { ev?.stopPropagation(); evidenceSel = el.dataset.id; refresh(); },
   dismissLastUpload() { try { localStorage.removeItem(lastUploadKey()); } catch { /* nothing to remove */ } refresh(); },
@@ -2195,6 +2351,20 @@ const FORM = {
     if ($('#chatDrawer').classList.contains('open')) await refreshChatView().catch(() => {});
     toast('Coworker policy saved.', 'success');
     refresh();
+  },
+  async aiApprove(d, f) {
+    if (!d.confirmed) throw new Error('Confirm that your company agrees to share documents with this provider.');
+    await api('/api/ai/approve', { provider: f.dataset.provider, approved: true });
+    closeModal(); toast('Provider approved.', 'success'); refresh();
+  },
+  async template(d, f) {
+    await api(`/api/templates/${f.dataset.kind}`, { subject: d.subject, body: d.body });
+    toast('Draft saved. Approve the templates to start using it.', 'success');
+    refresh();
+  },
+  async templateApprove(d) {
+    await api('/api/templates/approve', { confirmed: !!d.confirmed });
+    closeModal(); toast('Message templates approved.', 'success'); refresh();
   },
   async aiDocuments(d, f) {
     const types = [...f.querySelectorAll('input[name^="allow_"]')].map((i) => i.name.slice('allow_'.length));
@@ -3185,6 +3355,13 @@ document.addEventListener('change', (e) => {
   const group = metric.form.elements.group_by, win = group.querySelector('[value="window"]'), on = metric.value === 'expirations';
   win.hidden = win.disabled = !on;
   if (on) group.value = 'window'; else if (group.value === 'window') group.value = 'facility';
+});
+let aiTimer;
+document.addEventListener('input', (e) => {
+  const f = e.target.closest?.('[data-ai-field]'); if (!f) return;
+  aiFilter[f.dataset.aiField] = f.value;
+  clearTimeout(aiTimer);
+  aiTimer = setTimeout(() => reloadAiLog().catch((err) => toast(err.message, 'warning')), f.type === 'search' ? 300 : 0);
 });
 let auditTimer;
 document.addEventListener('input', (e) => {
