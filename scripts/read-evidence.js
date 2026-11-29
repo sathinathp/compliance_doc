@@ -28,7 +28,7 @@ const files = fs.statSync(target).isDirectory()
   : [target];
 
 async function report(name, buf, mime) {
-  const x = await Ev.extract('report', buf, mime, name);
+  const x = await Ev.extract('report', buf, mime, name, { policy: false });
   console.log(`\n■ ${name}   (read as: ${x.kind}${x.text ? `, ${x.text.length} characters of text` : ', no text: picture or scan'})`);
   if (has('--text') && x.text) console.log(x.text.split('\n').map((l) => `   │ ${l}`).join('\n'));
   console.log(`   ${'field'.padEnd(12)} ${'text rules'.padEnd(26)} ${'AI'.padEnd(26)} final (how sure)`);

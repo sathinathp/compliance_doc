@@ -197,7 +197,9 @@ ANTHROPIC_API_KEY=...
 DEEPSEEK_API_KEY=...
 ```
 
-Aegis asks the main provider first. If it fails (an outage, a rejected key, no credit, a timeout or an unusable answer), the fallback answers instead. The switch shows on the health page and in the audit log, so a broken main key does not stay hidden. If both fail, documents go to a person and the chat answers from records only. `AEGIS_LLM_MODEL` and `AEGIS_LLM_FALLBACK_MODEL` choose other models.
+Aegis asks the main provider first. If it fails (an outage, a rejected key, no credit, a timeout or an unusable answer), the fallback answers instead, but only in a workspace whose administrator has approved that fallback provider (`POST /api/ai/fallback` with `{"approved": true}`, audited). The fallback receives the same documents and questions as the main provider, so a server setting alone never sends a company's data to it. If the server's fallback changes to another provider, it needs a new approval.
+
+Each workspace also chooses which document types may be sent to AI (Settings → AI document reading, `server/ai-policy.js`). Aegis decides before a file leaves the server, from the requirement it was uploaded for and the document words in its own text. I-9 records, work authorization documents and W-4s start blocked because they carry ID numbers, and so do documents Aegis cannot identify without AI (for example a photo uploaded without a requirement). A held-back document is read by a person, and every change is in the audit log. The switch shows on the health page and in the audit log, so a broken main key does not stay hidden. If both fail, documents go to a person and the chat answers from records only. `AEGIS_LLM_MODEL` and `AEGIS_LLM_FALLBACK_MODEL` choose other models.
 
 The adapter (`server/llm.js`) also supports OpenAI, Google Gemini, OpenRouter, Groq, Mistral AI and approved OpenAI-compatible endpoints (`AEGIS_LLM_CUSTOM_ENDPOINTS`), through the administrator `/api/ai` endpoints.
 

@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const sandbox = require('./lib/sandbox');
 const W = require('./lib/workspace');
 const CoworkerPolicy = require('./coworker-policy');
+const AiPolicy = require('./ai-policy');
 const db = require('./lib/db'), { clock, id, sha256, token, j, count, US_STATES, hashPassword, checkPassword } = require('./lib/util');
 const docread = require('./lib/docread');
 const P = require('./platform'), R = require('./registry'), E = require('./engine'), Ev = require('./evidence'), C = require('./connectors'), V = require('./views'), Chat = require('./chat'), llm = require('./llm'), mock = require('./mock-hrms'), channels = require('./channels'), Slack = require('./slack'), Email = require('./email'), SSO = require('./sso');
@@ -591,6 +592,28 @@ add('POST', '/api/ai/test', async ({ t, user }) => {
   if (!s.configured) throw new HttpError(400, 'No AI key is set.');
   if (!await llm.testSaved(t)) throw new HttpError(502, llm.lastError(t)?.message || 'The provider did not confirm the connection.');
   return { ok: true, provider: s.provider_label };
+});
+// The fallback provider gets the same documents as the main one, so each workspace approves it itself.
+add('POST', '/api/ai/fallback', ({ t, user, body }) => {
+  P.assertAdmin(user);
+  const label = llm.approveFallback(t, user, body?.approved);
+  if (label) P.audit(t, 'AI_FALLBACK_APPROVED', 'AI engine', `${label} approved as the fallback AI provider. Documents and questions may be sent to it when the main provider fails.`, user);
+  else P.audit(t, 'AI_FALLBACK_REVOKED', 'AI engine', 'Fallback AI provider turned off. Only the main provider receives documents and questions.', user);
+  return llm.status(t);
+});
+// Which document types may be sent to AI. Decided by Aegis before any file leaves the server.
+const aiDocuments = (t) => {
+  const policy = AiPolicy.get(t);
+  return {
+    ...policy,
+    types: Ev.DOC_TYPES.map((key) => ({ key, label: Ev.docName(key).replace(/^./, (c) => c.toUpperCase()), allowed: !policy.blocked.includes(key), suggested_block: AiPolicy.DEFAULT_BLOCKED.includes(key) })),
+  };
+};
+add('GET', '/api/ai/documents', ({ t, user }) => { P.assertAdmin(user); return aiDocuments(t); });
+add('POST', '/api/ai/documents', ({ t, user, body }) => {
+  P.assertAdmin(user);
+  AiPolicy.save(t, user, body, Ev.DOC_TYPES);
+  return aiDocuments(t);
 });
 add('POST', '/api/ai/remove', ({ t, user }) => { P.assertAdmin(user); llm.remove(t); P.audit(t, 'AI_CONFIGURED', 'AI engine', 'AI key removed.', user); return llm.status(t); });
 

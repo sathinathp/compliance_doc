@@ -26,15 +26,33 @@ function fromEnv() {
   return name ? { provider: name, key: process.env[PROVIDERS[name].env], source: 'environment' } : null;
 }
 const config = (t) => { const s = stored(t); return s ? { ...s, source: 'settings' } : fromEnv(); };
-// A second provider, set on the server with AEGIS_LLM_FALLBACK (for example deepseek), answers when the
-// main one fails: an outage, a rejected key, no credit, a timeout or an unusable reply.
-function fallbackOf(primary) {
+// A second provider, set on the server with AEGIS_LLM_FALLBACK (for example deepseek), can answer when
+// the main one fails: an outage, a rejected key, no credit, a timeout or an unusable reply.
+function serverFallback(primary) {
   const name = process.env.AEGIS_LLM_FALLBACK;
   if (!primary || !name || name === primary.provider || !Object.hasOwn(PROVIDERS, name)) return null;
   const key = PROVIDERS[name].env && process.env[PROVIDERS[name].env];
   return key ? { provider: name, key, source: 'environment', fallback: true } : null;
 }
-const chain = (t) => { const c = config(t); return c ? [c, fallbackOf(c)].filter(Boolean) : []; };
+// The fallback receives the same documents and questions, so it is used only after an administrator of
+// this workspace approved that exact provider. Changing the server's fallback to another provider
+// needs a new approval.
+const fallbackKey = (t) => `llmfallback:${t}`;
+const fallbackApproval = (t) => { const r = db.get('SELECT v FROM meta WHERE k=?', fallbackKey(t)); try { return r ? JSON.parse(r.v) : null; } catch { return null; } };
+function fallbackOf(t, primary) {
+  const f = serverFallback(primary), ok = f && fallbackApproval(t);
+  return ok && ok.provider === f.provider ? f : null;
+}
+function approveFallback(t, user, approved) {
+  if (typeof approved !== 'boolean') throw new P.HttpError(400, 'Choose whether the fallback provider may be used.');
+  if (!approved) { db.run('DELETE FROM meta WHERE k=?', fallbackKey(t)); return null; }
+  const f = serverFallback(config(t));
+  if (!f) throw new P.HttpError(400, 'No fallback AI provider is set up on this server.');
+  const value = { provider: f.provider, approved_by: user.name, approved_at: clock.iso() };
+  db.run('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', fallbackKey(t), JSON.stringify(value));
+  return PROVIDERS[f.provider].label;
+}
+const chain = (t) => { const c = config(t); return c ? [c, fallbackOf(t, c)].filter(Boolean) : []; };
 const enabled = (t) => !!config(t);
 const readsImages = (cfg) => cfg && (!PROVIDERS[cfg.provider].chat || cfg.reads_images === true);
 const capsOf = (cfg) => ({ pdf: !!PROVIDERS[cfg.provider].pdf, images: !!readsImages(cfg) });
@@ -195,13 +213,14 @@ function save(t, cfg) { db.run('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k)
 function remove(t) { db.run('DELETE FROM meta WHERE k=?', metaKey(t)); db.run('DELETE FROM meta WHERE k=?', errKey(t)); }
 function lastError(t) { const r = db.get('SELECT v FROM meta WHERE k=?', errKey(t)); return r ? JSON.parse(r.v) : null; }
 function status(t) {
-  const c = config(t), p = c && PROVIDERS[c.provider], f = fallbackOf(c);
+  const c = config(t), p = c && PROVIDERS[c.provider], f = serverFallback(c);
+  const ok = f && fallbackApproval(t), approved = !!ok && ok.provider === f.provider;
   return {
-    fallback: f ? { provider: f.provider, provider_label: PROVIDERS[f.provider].label, model: modelOf(f) } : null,
+    fallback: f ? { provider: f.provider, provider_label: PROVIDERS[f.provider].label, model: modelOf(f), approved, approved_by: approved ? ok.approved_by : null, approved_at: approved ? ok.approved_at : null } : null,
     configured: !!c, provider: c?.provider || null, provider_label: p?.label || null, model: c ? modelOf(c) : null,
     endpoint: c?.endpoint || null, source: c?.source || null, key_hint: c ? `••••${c.key.length > 4 ? c.key.slice(-4) : ''}` : null,
     reads_images: !!readsImages(c), reads_scanned_pdf: !!p?.pdf, approved_by: c?.approved_by || null, approved_at: c?.approved_at || null,
     last_error: lastError(t), providers: Object.entries(PROVIDERS).map(([key, v]) => ({ key, label: v.label, requires_model: !!v.chat })),
   };
 }
-module.exports = { PROVIDERS, providerConfig, enabled, supportsPdf, supportsImages, callTool, test, testSaved, save, remove, status, lastError };
+module.exports = { PROVIDERS, providerConfig, enabled, supportsPdf, supportsImages, callTool, test, testSaved, save, remove, status, lastError, approveFallback };

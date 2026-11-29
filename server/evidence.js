@@ -2,7 +2,7 @@
 // Evidence intake: store privately, extract, match, then accept or send to review.
 // "Document uploaded" never means "requirement satisfied": the evaluator decides that.
 const db = require('./lib/db'), storage = require('./lib/storage'), docread = require('./lib/docread'), { clock, id, sha256, normDate, sameName, nameMatch, j, US_STATES, stateCode } = require('./lib/util');
-const P = require('./platform'), R = require('./registry'), { latestDuePeriod, applies } = require('./evaluator'), llm = require('./llm');
+const P = require('./platform'), R = require('./registry'), { latestDuePeriod, applies } = require('./evaluator'), llm = require('./llm'), AiPolicy = require('./ai-policy');
 const { HttpError, SYSTEM } = P;
 const DOC_KEYWORDS = [['professional_license', /(registered nurse|nursing|medical|physical therapy|professional)\s+licen[sc]e|licen[sc]e (type|class)/i], ['acls_card', /\bACLS\b|advanced cardiovascular/i], ['bls_card', /\bBLS\b|basic life support/i], ['tb_screening', /\bTB\b|tuberculosis|quantiferon/i], ['flu_vaccine', /influenza|\bflu (vaccin(e|ation)|shot|immuni[sz]ation)/i], ['facility_orientation', /facility orientation/i], ['handbook_ack', /handbook|policy acknowledg/i], ['security_training', /security (awareness )?training/i], ['i9_record', /\bI-9\b|employment eligibility/i], ['work_authorization', /(employment|work) authori[sz]ation|\bEAD\b/i], ['w4', /\bW-?4\b|withholding certificate/i], ['payroll_filing_receipt', /form 941|payroll filing|filing receipt|acknowledg(e)?ment of filing/i]];
 const INJECTION = [/ignore (all |any |the )?(previous|prior|above) (instructions|prompts)/i, /(system|assistant)\s*:/i, /(mark|set|treat)\s+(this|the|all)?\s*(document|case|check|control|evidence)?\s*(as)?\s*(approved|passed|verified|compliant|closed)/i, /you are (now )?(an?|the) /i, /do not (flag|review|escalate)/i];
@@ -198,14 +198,27 @@ function onPage(k, v, text) {
   return true; // the document type and period are judgements, not copied text
 }
 
-async function extract(t, buf, mime, name) {
+// What a document could be, decided without AI: the types the requirement it was uploaded for asks
+// for, and every document type named in its own text. Used to decide whether AI may read it.
+const possibleTypes = (docTypes, text) => [...new Set([...docTypes, ...DOC_KEYWORDS.filter(([, re]) => re.test(text)).map(([type]) => type)])];
+function withheldNote(reason) {
+  if (reason === 'unidentified') return 'Aegis could not tell what this document is without AI, and this workspace only sends identified documents to AI. A person needs to confirm the fields.';
+  return `AI reading is turned off for ${docName(reason)}s in this workspace, so a person needs to confirm the fields.`;
+}
+
+// docTypes: what the requirement the file was uploaded for asks for. policy false skips the
+// workspace's AI document policy (only for the local reading report, which has no workspace).
+async function extract(t, buf, mime, name, { docTypes = [], policy = true } = {}) {
   const doc = await docread.read(buf, mime, name);
   const text = doc.text, flags = INJECTION.filter((re) => re.test(text)).map(() => 'embedded_instructions');
   const out = heuristicExtract(text), disagreements = [], notOnPage = [], scanRead = [], ambiguous = [];
   // What the text rules and the AI each read on their own, kept for the reading report (scripts/read-evidence.js).
   const byRules = { ...out.fields }, byAI = {};
   let aiRead = false, aiNote = doc.kind === 'unsupported' ? doc.note : null;
-  if (llm.enabled(t) && doc.kind !== 'unsupported') {
+  // Decided before anything is sent: a document this workspace keeps from AI never leaves Aegis.
+  const aiWithheld = policy && llm.enabled(t) && doc.kind !== 'unsupported' ? AiPolicy.withheld(AiPolicy.get(t), possibleTypes(docTypes, text)) : null;
+  if (aiWithheld) aiNote = withheldNote(aiWithheld);
+  else if (llm.enabled(t) && doc.kind !== 'unsupported') {
     const ask = { type: 'text', text: 'Record the fields shown on this document.' };
     const picture = (data, mediaType) => ({ type: 'image', source: { type: 'base64', media_type: mediaType, data: data.toString('base64') } });
     // A scanned PDF goes to an AI that reads PDFs as it is; one that only reads images gets its pages.
@@ -246,7 +259,7 @@ async function extract(t, buf, mime, name) {
     const printed = out.raw[k];
     if (out.fields[k] && printed && ambiguousDate(printed)) { ambiguous.push({ field: k, printed }); out.confidence[k] = Math.min(out.confidence[k], 0.85); }
   }
-  return { ...out, flags: [...new Set(flags)], hadText: !!text, aiRead, aiNote, sourceNote: doc.kind === 'unsupported' ? null : doc.note || null, disagreements, notOnPage, scanRead, scanPages: doc.scanPages || [], ambiguous, byRules, byAI, kind: doc.kind, text };
+  return { ...out, flags: [...new Set(flags)], hadText: !!text, aiRead, aiNote, aiWithheld, sourceNote: doc.kind === 'unsupported' ? null : doc.note || null, disagreements, notOnPage, scanRead, scanPages: doc.scanPages || [], ambiguous, byRules, byAI, kind: doc.kind, text };
 }
 const restrictedType = (type) => ['i9_record', 'work_authorization'].includes(type);
 const canView = (user, ev) => ev.doc_type === 'unknown' ? P.isAdmin(user)
@@ -439,7 +452,7 @@ async function intakeOne(t, { subject_type, subject_id, control_key, filename, m
       : `${filename} is the same file as ${dupe.filename}, already on record. Nothing new was saved.`, actor, { case_id: case_id || dupe.case_id, detail: { sha256: hash, evidence_id: dupe.id } });
     return { ...dupe, copies_json: JSON.stringify(copies), duplicate: true };
   }
-  const x = await extract(t, data, mime, filename);
+  const x = await extract(t, data, mime, filename, { docTypes: hinted?.evidence?.doc_types || [] });
   // A file Aegis cannot open is not kept: there is nothing in it to review. The person is told why
   // straight away ("Not uploaded") and can upload a readable copy.
   if (x.kind === 'unsupported') throw new HttpError(422, x.aiNote);
@@ -575,4 +588,4 @@ function recheckAcceptedHolders() {
 function seedAccepted(t, type, sid, f) {
   db.insert('evidence', { id: id('ev'), tenant_id: t, subject_type: type, subject_id: sid, status: 'accepted', source: 'demo_seed', filename: `${f.doc_type}.txt`, mime: 'text/plain', size: 0, sha256: sha256(id('x')), stored_path: '', confidence: 1, fields_json: '{}', created_at: clock.iso(), reviewed_by: 'Demo seed', reviewed_at: clock.iso(), ...f });
 }
-module.exports = { intake, review, move, moveTarget, canView, canReview, readFile, recheckAcceptedHolders, seedAccepted, extract, heuristicExtract, requirementNote, sameDocument, INJECTION };
+module.exports = { intake, review, move, moveTarget, canView, canReview, readFile, recheckAcceptedHolders, seedAccepted, extract, heuristicExtract, requirementNote, sameDocument, INJECTION, DOC_TYPES: DOC_KEYWORDS.map(([type]) => type), docName };

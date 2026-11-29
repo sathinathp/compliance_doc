@@ -642,6 +642,7 @@ const AUDIT_LABEL = {
   FINDING_REVIEWED: 'Finding reviewed', EVIDENCE_MATCHED: 'Evidence matched', EVIDENCE_ACCEPTED: 'Evidence accepted', EVIDENCE_REJECTED: 'Evidence rejected', EVIDENCE_REVIEW: 'Sent to review', EVIDENCE_VIEWED: 'Evidence opened', EVIDENCE_DUPLICATE: 'Duplicate kept', EVIDENCE_COPY: 'Same file uploaded again', EVIDENCE_MOVED: 'Moved to the right person',
   APPROVAL_REQUESTED: 'Approval requested', APPROVAL_DECIDED: 'Decision made', APPROVAL_UPDATED: 'Approval updated', READINESS_REOPENED: 'Readiness reopened',
   MESSAGE_SENT: 'Message', DIGEST_SENT: 'Digest posted', DIGEST_OUTBOX: 'Digest saved', DIGEST_FAILED: 'Digest failed', CHAT_COMMAND: 'Coworker request', COWORKER_POLICY_UPDATED: 'Coworker policy updated',
+  AI_CONFIGURED: 'AI provider changed', AI_FALLBACK_APPROVED: 'Fallback AI approved', AI_FALLBACK_REVOKED: 'Fallback AI turned off', AI_FALLBACK: 'Fallback AI answered', AI_ERROR: 'AI failed', AI_DOCUMENTS_UPDATED: 'AI document reading changed',
   WORKER_ADDED: 'Worker added', WORKER_UPDATED: 'Worker updated', ROSTER_IMPORT: 'Roster imported', ASSIGNMENT_CHANGED: 'Assignment changed', HRMS_EVENT: 'HRMS update', HRMS_SYNC: 'HRMS sync',
   PACK_ACTIVATED: 'Pack activated', PACK_MODE: 'Pack mode changed', CONTROL_DRAFTED: 'Rule drafted', DASHBOARD_CREATED: 'View saved', DASHBOARD_DELETED: 'View deleted', USER_ADDED: 'User added',
 };
@@ -1221,8 +1222,8 @@ const VIEWS = {
   async settings() {
     scope(null);
     if (!me.user.is_admin) return h`<div class="plain-card empty">Settings are available to administrators.</div>`;
-    const [users, hl, coworker] = await Promise.all([api('/api/users'), api('/api/health'), api('/api/coworker/settings')]);
-    return h`<div class="stack">${coworkerPolicyPanel(coworker)}
+    const [users, hl, coworker, aiDocs] = await Promise.all([api('/api/users'), api('/api/health'), api('/api/coworker/settings'), api('/api/ai/documents')]);
+    return h`<div class="stack">${coworkerPolicyPanel(coworker)}${aiDocumentsPanel(aiDocs)}
     ${card('Users & Roles', 'Roles limit which packs a person can act on. Immigration records are restricted. Deactivated people keep their history but cannot sign in.', table(['Person', 'Role', 'Status', num('Open cases'), ''], users.map((u) => h`<tr class="${u.disabled_at ? 'is-muted-row' : ''}"><td><strong>${u.name}</strong>${u.is_you ? h` <span class="pill pill-na">You</span>` : ''}<div class="case-sub">${u.email}</div></td><td>${roleName(u.role)}</td><td>${u.disabled_at ? h`<span class="pill pill-na">Deactivated</span>` : h`<span class="pill pill-pass">Active</span>`}</td><td class="num">${u.open_cases}</td><td class="row-action">${u.is_you ? h`<button class="btn-link-action" data-act="changePassword">Change your password</button>` : manageMenu([
       !u.disabled_at && h`<button role="menuitem" data-act="userRole" data-id="${u.id}" data-name="${u.name}" data-role="${u.role}">Change role</button>`,
       !u.disabled_at && h`<button role="menuitem" data-act="userPassword" data-id="${u.id}" data-name="${u.name}">Reset password</button>`,
@@ -1263,6 +1264,29 @@ function coworkerPolicyPanel({ policy, ai_calls_today, limits }) {
       </div>
       <div class="row"><button type="submit" class="btn-submit-green">Save coworker policy</button>
         ${policy.updated_at ? h`<span class="muted small">Last updated by ${policy.updated_by} on ${dt(policy.updated_at)} UTC</span>` : ''}
+      </div>
+    </form>
+  `);
+}
+
+function aiDocumentsPanel(p) {
+  return card('AI document reading', 'Choose which documents Aegis may send to the AI provider. Aegis decides before a file leaves the server; a document held back is read by a person.', h`
+    <form data-form="aiDocuments" class="coworker-policy-form">
+      <fieldset>
+        <legend>Document types the AI may read</legend>
+        <div class="coworker-policy-options">${p.types.map((x) => h`
+          <label><input type="checkbox" name="allow_${x.key}" ${x.allowed ? raw('checked') : ''}><span>${x.label}${x.suggested_block ? h` <span class="muted small">· has ID numbers</span>` : ''}</span></label>
+        `)}</div>
+      </fieldset>
+      <fieldset>
+        <legend>Unidentified documents</legend>
+        <div class="coworker-policy-options">
+          <label><input type="checkbox" name="unidentified" ${p.unidentified ? raw('checked') : ''} aria-describedby="ai-unidentified-help"><span>Let AI read documents Aegis cannot identify</span></label>
+        </div>
+        <p id="ai-unidentified-help" class="muted small">For example a photo uploaded without choosing a requirement. It could be any document, including a passport or an I-9.</p>
+      </fieldset>
+      <div class="row"><button type="submit" class="btn-submit-green">Save AI document reading</button>
+        ${p.updated_at ? h`<span class="muted small">Last updated by ${p.updated_by} on ${dt(p.updated_at)} UTC</span>` : ''}
       </div>
     </form>
   `);
@@ -2170,6 +2194,12 @@ const FORM = {
     });
     if ($('#chatDrawer').classList.contains('open')) await refreshChatView().catch(() => {});
     toast('Coworker policy saved.', 'success');
+    refresh();
+  },
+  async aiDocuments(d, f) {
+    const types = [...f.querySelectorAll('input[name^="allow_"]')].map((i) => i.name.slice('allow_'.length));
+    await api('/api/ai/documents', { blocked: types.filter((k) => !d['allow_' + k]), unidentified: !!d.unidentified });
+    toast('AI document reading saved.', 'success');
     refresh();
   },
   async user(d) { await api('/api/users', d); toast('User added.', 'success'); refresh(); },
