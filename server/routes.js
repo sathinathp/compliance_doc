@@ -216,9 +216,14 @@ add('GET', '/api/nav', ({ t, user }) => ({
   checked_at: db.get('SELECT MAX(evaluated_at) AS last FROM evaluations WHERE tenant_id=? AND is_current=1', t)?.last || null,
 }));
 add('GET', '/api/checks', ({ t, user, q }) => ({ rows: V.checks(t, user, { status: q.get('status'), pack: q.get('pack'), subject: q.get('subject') }), coverage: V.coverage(t) }));
-add('GET', '/api/cases', ({ t, user, q }) => V.listCases(t, user, { closed: q.get('closed') === '1', pack: q.get('pack') })
-  .map((c) => ({ ...c, can_act: user.role !== 'viewer' && P.canPack(user, c.pack_key) })));
-add('GET', '/api/cases/:id', ({ t, user, p }) => V.caseDetail(t, user, p.id));
+// follow_up_block: why a follow-up would not be sent (validation mode, false finding, awaiting review), or null.
+const followUpBlock = (controls, c) => { const control = !c.closed_at && controls.find((x) => x.key === c.control_key); return control ? E.followUpBlock(c, control) : null; };
+add('GET', '/api/cases', ({ t, user, q }) => {
+  const controls = R.effectiveControls(t);
+  return V.listCases(t, user, { closed: q.get('closed') === '1', pack: q.get('pack') })
+    .map((c) => ({ ...c, can_act: user.role !== 'viewer' && P.canPack(user, c.pack_key), follow_up_block: followUpBlock(controls, c) }));
+});
+add('GET', '/api/cases/:id', ({ t, user, p }) => { const c = V.caseDetail(t, user, p.id); return { ...c, follow_up_block: followUpBlock(R.effectiveControls(t), c) }; });
 add('POST', '/api/cases/chase-all', ({ t, user, body }) => {
   edit(user);
   W.requireVerified(t);

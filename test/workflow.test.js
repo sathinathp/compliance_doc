@@ -297,8 +297,13 @@ test('automatic requests stay off until owners validate findings', async () => {
   const before = db.get("SELECT COUNT(*) n FROM actions WHERE case_id IN (SELECT id FROM cases WHERE pack_key='immigration')").n;
   assert.equal(before, 0);
   assert.equal((await imm.post('/api/packs/immigration/mode', { mode: 'auto' })).status, 409);
+  // In validation mode the case screens say why there is no follow-up button, instead of offering one that cannot send.
+  const listed = (await imm.get('/api/cases')).data.filter((c) => c.pack_key === 'immigration');
+  assert.ok(listed.length && listed.every((c) => /validation mode/.test(c.follow_up_block)));
+  assert.match((await imm.get(`/api/cases/${listed[0].id}`)).data.follow_up_block, /validation mode/);
   for (const c of db.all("SELECT * FROM cases WHERE pack_key='immigration' AND closed_at IS NULL")) await imm.post(`/api/cases/${c.id}/verdict`, { verdict: 'confirmed' });
   assert.equal((await imm.post('/api/packs/immigration/mode', { mode: 'auto' })).status, 200);
+  assert.ok((await imm.get('/api/cases')).data.filter((c) => c.pack_key === 'immigration' && c.gap_kind !== 'review').every((c) => c.follow_up_block === null), 'automatic packs can follow up');
   await P.drain();
   const m = db.all("SELECT * FROM messages WHERE subject LIKE 'Restricted review task%'"); assert.ok(m.length > 0);
   assert.ok(m.every((x) => !/Alex|Chloe/.test(x.body)), 'restricted messages hide names');

@@ -447,15 +447,22 @@ function setMode(t, user, pack, mode) {
     for (const cs of db.all(`SELECT * FROM cases WHERE tenant_id=? AND pack_key=? AND ${OPEN} AND state='assigned' AND (finding_verdict IS NULL OR finding_verdict='confirmed')`, t, pack)) planNext(t, cs, controls.find((c) => c.key === cs.control_key));
   }
 }
+// Why a follow-up on this open case would not be sent, or null when it would. The case screens hide the
+// follow-up button and show this instead; followUp refuses for the same reasons.
+function followUpBlock(cs, c) {
+  if (c.mode !== 'auto') return 'Follow-ups are off while this pack is in validation mode. Switch the pack to automatic requests to send them.';
+  if (cs.finding_verdict === 'false_finding') return 'Follow-ups are off because this finding was marked false.';
+  if (cs.gap_kind === 'review') return 'Evidence is already waiting for review, so no follow-up is needed.';
+  return null;
+}
 function followUp(t, user, cs, confirmedRecipient = null) {
   P.assertPack(user, cs.pack_key);
   W.requireVerified(t);
   if (cs.closed_at) throw new HttpError(409, 'Case is closed.');
   const c = R.effectiveControls(t).find((x) => x.key === cs.control_key);
   if (!c) throw new HttpError(409, 'Control is no longer active.');
-  if (c.mode !== 'auto') return { sent: false, message: 'This pack is in validation mode, so nothing was sent.' };
-  if (cs.finding_verdict === 'false_finding') return { sent: false, message: 'This finding was marked false, so nothing was sent.' };
-  if (cs.gap_kind === 'review') return { sent: false, message: 'Evidence is already awaiting review.' };
+  const block = followUpBlock(cs, c);
+  if (block) return { sent: false, message: block };
   const { person, type } = followUpRecipient(t, cs, c), toW = type === 'worker';
   const gap = currentGap(t, cs, c);
   const msg = toW && !c.restricted
@@ -510,4 +517,4 @@ function decide(t, user, apr, decision, note) {
     }
   });
 }
-module.exports = { sendWorkerBundle, notifyRejected, loadCtx, evaluateSubject, evaluateTenant, evaluateById, sendAction, runReminders, setMode, followUp, followUpRecipient, recordVerdict, requestDecision, decide, enqueueAction, planNext, setState, currentFacility, OPEN };
+module.exports = { sendWorkerBundle, notifyRejected, loadCtx, evaluateSubject, evaluateTenant, evaluateById, sendAction, runReminders, setMode, followUp, followUpBlock, followUpRecipient, recordVerdict, requestDecision, decide, enqueueAction, planNext, setState, currentFacility, OPEN };
