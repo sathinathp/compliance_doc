@@ -5,35 +5,21 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-ai-'));
 process.env.NODE_ENV = 'test';
 process.env.AEGIS_DATA = dir; process.env.AEGIS_DEMO = '1';
 const KEY = 'sk-test-secret-1234';
-let calls = [], reply = null, down = false, failModel = null, incompatible = false, declined = false, redirects = false, classification = 'coverage', guidance = null;
+let calls = [], reply = null, down = false, failModel = null, classification = 'coverage', guidance = null;
 const classificationResult = () => ({ intent: classification, ...(guidance ? { guidance } : {}) });
 const fake = http.createServer((req, res) => {
   let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => {
     const body = JSON.parse(b);
-    const chat = req.url === '/v1/chat/completions';
-    calls.push({ url: req.url, key: req.headers['x-api-key'], bearer: req.headers.authorization, body });
+    calls.push({ url: req.url, key: req.headers['x-api-key'], body });
     const send = (s, o) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
     if (down) return send(500, {});
     if (failModel && body.model === failModel) return send(400, { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } });
-    if (chat) {
-      if (req.headers.authorization !== `Bearer ${KEY}`) return send(401, {});
-      if (redirects) {
-        res.writeHead(307, { location: '/unexpected' });
-        return res.end();
-      }
-      if (incompatible) return send(200, { choices: [{ message: { content: 'Plain text only' } }] });
-      const fn = body.tools[0].function;
-      const input = fn.name === 'record_ping' ? { ok: !declined } : fn.name === 'classify' ? classificationResult() : reply;
-      const tool = { type: 'function', function: { name: fn.name, arguments: JSON.stringify(input) } };
-      const field = body.tool_choice === 'auto' ? 'toolCalls' : 'tool_calls';
-      return send(200, { choices: [{ message: { [field]: [tool] } }], usage: { prompt_tokens: 10, completion_tokens: 5 } });
-    }
     if (req.headers['x-api-key'] !== KEY) return send(401, { error: 'bad key' });
     if (body.model === 'deepseek-flash') {
       if (body.tool_choice?.type === 'tool' && body.thinking?.type !== 'disabled') return send(400, { error: 'tool_choice tool not allowed in thinking mode' });
       if (body.messages[0].content.some((c) => c.type === 'document')) return send(400, { error: 'document not supported' });
     }
-    const name = body.tools[0].name, input = name === 'record_ping' ? { ok: true } : name === 'classify' ? classificationResult() : reply;
+    const name = body.tools[0].name, input = name === 'classify' ? classificationResult() : reply;
     send(200, { content: [{ type: 'tool_use', name, input }], usage: { input_tokens: 10, output_tokens: 5 } });
   });
 });
@@ -44,7 +30,7 @@ async function login(email) {
   const r = await fetch(`${base}/api/login`, { method: 'POST', body: JSON.stringify({ email, password: 'demo1234' }) });
   const cookie = r.headers.get('set-cookie').split(';')[0];
   const call = async (m, p, b) => { const x = await fetch(base + p, { method: m, headers: { cookie, 'x-aegis-client': 'web' }, body: b ? JSON.stringify(b) : undefined }); return { status: x.status, text: await x.clone().text(), data: await x.json().catch(() => null) }; };
-  return { get: (p) => call('GET', p), post: (p, b = {}) => call('POST', p, b) };
+  return { cookie, get: (p) => call('GET', p), post: (p, b = {}) => call('POST', p, b) };
 }
 const up = (name, mime, bytes) => ({ name, mime, data: Buffer.from(bytes).toString('base64') });
 test.before(async () => {
@@ -55,6 +41,8 @@ test.before(async () => {
   process.env.AEGIS_LLM_BASE_URL = `http://127.0.0.1:${fake.address().port}/anthropic/v1/messages`;
   await start(0, { loop: false }); base = `http://127.0.0.1:${server.address().port}`;
   admin = await login('sathinath@bluebix.demo'); hr = await login('hr@bluebix.demo');
+  // AI set on the server is used only after the workspace approves it, as an administrator would.
+  assert.equal((await admin.post('/api/ai/approve', { approved: true })).status, 200);
 });
 test.after(() => { server.close(); fake.close(); try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); } catch {} setTimeout(() => process.exit(0), 50); });
 
@@ -63,18 +51,16 @@ test('default DeepSeek address and model are the documented ones', () => {
   assert.equal(PROVIDERS.deepseek.url, 'https://api.deepseek.com/anthropic/v1/messages');
   assert.equal(PROVIDERS.deepseek.model, 'deepseek-flash');
 });
-test('key setup: needs admin and approval, wrong key is not saved, key never comes back', async () => {
-  assert.equal((await hr.post('/api/ai', { provider: 'deepseek', api_key: KEY, approved: true })).status, 403);
-  assert.equal((await admin.post('/api/ai', { provider: 'deepseek', api_key: KEY })).status, 400);
-  const bad = await admin.post('/api/ai', { provider: 'deepseek', api_key: 'wrong', approved: true });
-  assert.equal(bad.status, 422); assert.match(bad.data.error, /rejected/);
-  assert.equal((await admin.get('/api/ai')).data.configured, false);
-  const ok = await admin.post('/api/ai', { provider: 'deepseek', api_key: KEY, approved: true });
-  assert.equal(ok.status, 200); assert.equal(ok.data.key_hint, '••••1234'); assert.equal(ok.data.model, 'deepseek-flash');
-  assert.ok(!ok.text.includes(KEY));
-  for (const r of db.all('SELECT v FROM meta')) assert.ok(!r.v.includes(KEY), 'stored encrypted');
-  assert.ok(!db.all('SELECT action FROM audit_log').some((a) => a.action.includes(KEY)));
-  const c = calls.at(-1); assert.equal(c.url, '/anthropic/v1/messages'); assert.equal(c.key, KEY); assert.equal(c.body.model, 'deepseek-flash'); assert.deepEqual(c.body.thinking, { type: 'disabled' }); assert.equal(c.body.tool_choice.type, 'tool');
+test('the AI is set on the server only: a workspace cannot set, test or read a key', async () => {
+  for (const [method, route] of [['GET', '/api/ai'], ['POST', '/api/ai'], ['POST', '/api/ai/test'], ['POST', '/api/ai/remove']]) {
+    const r = method === 'GET' ? await admin.get(route) : await admin.post(route, { provider: 'deepseek', api_key: KEY, approved: true });
+    assert.equal(r.status, 404, route);
+  }
+  // From here on the server's own DeepSeek key answers, as an operator would set it.
+  process.env.DEEPSEEK_API_KEY = KEY;
+  const shown = await admin.get('/api/ai/overview');
+  assert.equal(shown.data.status.active, true);
+  assert.ok(!shown.text.includes(KEY) && !/deepseek/i.test(shown.text), 'no key, provider or model comes back');
 });
 test('a photo is read by AI, but a person must still confirm it and the case stays open', async () => {
   const c = db.get("SELECT * FROM cases WHERE subject_name='Chloe Dubois' AND control_key='CTRL-ONB-HANDBOOK' AND closed_at IS NULL");
@@ -86,17 +72,18 @@ test('a photo is read by AI, but a person must still confirm it and the case sta
   const d = (await admin.get(`/api/cases/${c.id}`)).data; assert.equal(d.state, 'in_review'); assert.equal(d.closed_at, null); assert.notEqual(d.evaluation.status, 'pass');
   assert.equal(db.get('SELECT holder_name h FROM evidence WHERE id=?', r.data.id).h, 'Chloe Dubois');
 });
-test('scanned PDF is not sent to DeepSeek and goes to review with a clear reason', async () => {
+test('a PDF that cannot be drawn is not sent to DeepSeek and goes to a person with a clear reason', async () => {
   const w = db.get("SELECT * FROM workers WHERE name LIKE 'Elena%'"); calls = [];
   const r = await admin.post('/api/evidence', { subject_type: 'worker', subject_id: w.id, control_key: 'CTRL-HC-ACLS', file: up('scan.pdf', 'application/pdf', [37, 80, 68, 70, 45, 1, 2, 3]) });
-  assert.equal(calls.length, 0); assert.equal(r.data.status, 'needs_review'); assert.ok(r.data.reasons.some((x) => /scanned PDF/.test(x)));
+  assert.equal(calls.length, 0); assert.equal(r.data.status, 'needs_review'); assert.ok(r.data.reasons.some((x) => /could not turn this PDF into pages the AI can read, so a person needs to open it/.test(x)));
 });
 test('provider outage falls back to review and stays visible', async () => {
   const w = db.get("SELECT * FROM workers WHERE name LIKE 'Maria%'"); down = true;
   const r = await admin.post('/api/evidence', { subject_type: 'worker', subject_id: w.id, control_key: 'CTRL-HC-ACLS', file: up('x.jpg', 'image/jpeg', [255, 216, 255, 9]) });
   down = false;
   assert.equal(r.status, 200); assert.equal(r.data.status, 'needs_review'); assert.ok(r.data.reasons.some((x) => /AI could not read/.test(x)));
-  assert.match((await admin.get('/api/health')).data.ai_error.message, /returned an error/);
+  const error = (await admin.get('/api/health')).data.ai_error.message;
+  assert.equal(error, 'The AI service did not answer.', 'the workspace sees plain words, not the provider or its error');
 });
 test('chat uses the provider for free-form questions, and answers come from records', async () => {
   calls = [];
@@ -165,105 +152,8 @@ test('coworker limits count concurrent AI attempts while known questions stay lo
   }
 });
 
-test('named OpenAI-compatible providers test and save their model and use bearer authentication', async () => {
-  process.env.AEGIS_LLM_BASE_URL = `http://127.0.0.1:${fake.address().port}/v1/chat/completions`;
-  const { PROVIDERS } = require('../server/llm.js');
-  const endpoints = {
-    openai: 'https://api.openai.com/v1/chat/completions',
-    gemini: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
-    openrouter: 'https://openrouter.ai/api/v1/chat/completions',
-    groq: 'https://api.groq.com/openai/v1/chat/completions',
-    mistral: 'https://api.mistral.ai/v1/chat/completions',
-  };
-  const payload = { provider: 'openai', model: 'provider/fixture-model', api_key: KEY, approved: true };
-  for (const [provider, endpoint] of Object.entries(endpoints)) {
-    assert.equal(PROVIDERS[provider].url, endpoint);
-    const configured = await admin.post('/api/ai', { ...payload, provider });
-    assert.equal(configured.status, 200);
-    assert.equal(configured.data.provider, provider);
-    assert.equal(configured.data.model, payload.model);
-    assert.equal(configured.data.endpoint, null);
-    assert.equal(configured.data.reads_images, false);
-    assert.equal(configured.data.reads_scanned_pdf, false);
-    assert.ok(!configured.text.includes(KEY));
-    const call = calls.at(-1);
-    assert.equal(call.bearer, `Bearer ${KEY}`);
-    assert.equal(call.key, undefined);
-    assert.equal(call.body.model, payload.model);
-    assert.equal(call.body.tools[0].function.name, 'record_ping');
-    assert.ok(call.body.max_tokens || call.body.max_completion_tokens);
-    assert.equal((await admin.post('/api/ai/test')).status, 200);
-  }
-  assert.equal((await admin.post('/api/ai', { ...payload, model: '' })).status, 400);
-  assert.equal((await hr.post('/api/ai', payload)).status, 403);
-  assert.equal((await admin.post('/api/ai', { ...payload, api_key: 'wrong' })).status, 422);
-  try {
-    incompatible = true;
-    assert.match((await admin.post('/api/ai', payload)).data.error, /function response/);
-    assert.equal((await admin.post('/api/ai/test')).status, 502);
-    assert.equal((await admin.get('/api/ai')).data.provider, 'mistral');
-  } finally { incompatible = false; }
-  try {
-    declined = true;
-    assert.equal((await admin.post('/api/ai', payload)).status, 422);
-    assert.equal((await admin.post('/api/ai/test')).status, 502);
-  } finally { declined = false; }
-});
-
-test('custom endpoints require an exact server-approved URL and share the tested chat and evidence adapter', async () => {
-  const endpoint = 'https://approved-provider.example.test/v1/chat/completions';
-  process.env.AEGIS_LLM_CUSTOM_ENDPOINTS = endpoint;
-  const payload = { provider: 'custom', model: 'custom-fixture-model', api_key: KEY, approved: true };
-  try {
-    const before = calls.length;
-    for (const invalid of ['http://approved-provider.example.test/v1/chat/completions', endpoint + '?extra=1', endpoint + '/other', 'https://unapproved-provider.example.test/v1/chat/completions']) {
-      assert.equal((await admin.post('/api/ai', { ...payload, endpoint: invalid })).status, 400);
-    }
-    assert.equal(calls.length, before);
-    try {
-      redirects = true;
-      assert.equal((await admin.post('/api/ai', { ...payload, endpoint })).status, 422);
-      assert.equal(calls.length, before + 1);
-    } finally { redirects = false; }
-    assert.equal((await admin.post('/api/ai', { ...payload, endpoint })).status, 200);
-    const worker = db.get("SELECT * FROM workers WHERE name LIKE 'Elena%'");
-    const image = { subject_type: 'worker', subject_id: worker.id, control_key: 'CTRL-HC-ACLS', file: up('fixture.png', 'image/png', [137, 80, 78, 71, 1]) };
-    const beforeImage = calls.length;
-    const skipped = await admin.post('/api/evidence', image);
-    assert.equal(skipped.data.status, 'needs_review');
-    assert.ok(skipped.data.reasons.some((reason) => /images are disabled/.test(reason)));
-    assert.equal(calls.length, beforeImage);
-
-    const saved = await admin.post('/api/ai', { ...payload, endpoint, reads_images: true });
-    assert.equal(saved.status, 200);
-    assert.equal(saved.data.endpoint, endpoint);
-    assert.equal(saved.data.reads_images, true);
-    assert.ok(!saved.text.includes(KEY));
-    const chat = await admin.post('/api/chat', { text: 'where do we stand overall on the rules?' });
-    assert.match(chat.data.reply, /applicable checks pass/);
-    assert.equal(calls.at(-1).body.tools[0].function.name, 'classify');
-    reply = { doc_type: 'acls_card', holder_name: worker.name, confidence: 0.91 };
-    const parsed = await admin.post('/api/evidence', { ...image, file: up('fixture-vision.png', 'image/png', [137, 80, 78, 71, 2]) });
-    assert.equal(parsed.data.status, 'needs_review');
-    assert.ok(parsed.data.reasons.some((reason) => /read by AI/.test(reason)));
-    const sentImage = calls.at(-1).body.messages[1].content.find((block) => block.type === 'image_url');
-    assert.match(sentImage.image_url.url, /^data:image\/png;base64,/);
-
-    delete process.env.AEGIS_LLM_CUSTOM_ENDPOINTS;
-    const beforeRevokedCall = calls.length;
-    assert.equal((await admin.post('/api/ai/test')).status, 502);
-    assert.equal(calls.length, beforeRevokedCall);
-    assert.equal((await admin.post('/api/ai/remove')).data.configured, false);
-  } finally { delete process.env.AEGIS_LLM_CUSTOM_ENDPOINTS; }
-});
-
 test('Anthropic defaults to Haiku 4.5 for text, images, and scanned PDFs', async () => {
-  process.env.AEGIS_LLM_BASE_URL = `http://127.0.0.1:${fake.address().port}/anthropic/v1/messages`;
-  const saved = await admin.post('/api/ai', { provider: 'anthropic', api_key: KEY, approved: true });
-  assert.equal(saved.status, 200);
-  assert.equal(saved.data.model, 'claude-haiku-4-5-20251001');
-  assert.equal(saved.data.reads_images, true);
-  assert.equal(saved.data.reads_scanned_pdf, true);
+  Object.assign(process.env, { ANTHROPIC_API_KEY: KEY, AEGIS_LLM_PROVIDER: 'anthropic' });
 
   const worker = db.get("SELECT * FROM workers WHERE name LIKE 'Elena%'");
   reply = { doc_type: 'acls_card', holder_name: worker.name, doc_number: 'HAIKU-FIXTURE', confidence: 0.92 };
@@ -299,7 +189,7 @@ test('Anthropic defaults to Haiku 4.5 for text, images, and scanned PDFs', async
       assert.equal(db.get('SELECT doc_number FROM evidence WHERE id=?', result.data.id).doc_number, reply.doc_number);
     }
   } finally {
-    await admin.post('/api/ai/remove');
+    for (const k of ['ANTHROPIC_API_KEY', 'AEGIS_LLM_PROVIDER', 'DEEPSEEK_API_KEY']) delete process.env[k];
   }
 });
 
@@ -315,16 +205,32 @@ function makePdf(stream) {
   return Buffer.from(pdf, 'latin1');
 }
 
-test('Claude reads evidence first, and DeepSeek answers when Claude fails', async () => {
+test('Claude reads evidence first, and DeepSeek answers when Claude fails, only after the workspace approved AI', async () => {
   const env = { ANTHROPIC_API_KEY: KEY, DEEPSEEK_API_KEY: KEY, AEGIS_LLM_PROVIDER: 'anthropic', AEGIS_LLM_FALLBACK: 'deepseek' };
   process.env.AEGIS_LLM_BASE_URL = `http://127.0.0.1:${fake.address().port}/anthropic/v1/messages`;
   Object.assign(process.env, env);
   const worker = db.get("SELECT * FROM workers WHERE name LIKE 'Elena%'");
   const upload = (file) => admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, control_key: 'CTRL-HC-ACLS', file });
+  const named = /claude|anthropic|deepseek|haiku/i;
   try {
-    const status = (await admin.get('/api/ai')).data;
-    assert.equal(status.provider, 'anthropic');
-    assert.deepEqual(status.fallback, { provider: 'deepseek', provider_label: 'DeepSeek', model: 'deepseek-flash' });
+    await admin.post('/api/ai/approve', { approved: false });
+    const shown = await admin.get('/api/ai/overview');
+    assert.equal(shown.data.status.configured, true); assert.equal(shown.data.status.has_backup, true); assert.equal(shown.data.status.approved, false);
+    assert.ok(!named.test(shown.text), 'the workspace never sees which companies or models run its AI');
+
+    // Set up on the server but not approved by this workspace: nothing is sent.
+    reply = { doc_type: 'acls_card', holder_name: worker.name, doc_number: 'FALLBACK-1', confidence: 0.9 };
+    calls = [];
+    const unapproved = await upload(up('not-approved.txt', 'text/plain', `ACLS Provider\nName: ${worker.name}\nCard No: AC-1000`));
+    assert.equal(calls.length, 0, 'nothing is sent before the workspace approves AI');
+    assert.equal(db.get('SELECT doc_number FROM evidence WHERE id=?', unapproved.data.id).doc_number, 'AC-1000', 'read by the text rules');
+
+    assert.equal((await hr.post('/api/ai/approve', { approved: true })).status, 403, 'only an administrator approves');
+    assert.equal((await admin.post('/api/ai/approve', { approved: 'yes' })).status, 400);
+    const status = (await admin.post('/api/ai/approve', { approved: true })).data;
+    assert.equal(status.approved, true);
+    assert.ok(status.approved_by && status.approved_at);
+    assert.ok(db.all("SELECT * FROM audit_log WHERE type='AI_PROVIDER_APPROVED'").length, 'the approval is audited');
 
     reply = { doc_type: 'acls_card', holder_name: worker.name, doc_number: 'FALLBACK-1', confidence: 0.9 };
     calls = [];
@@ -335,10 +241,11 @@ test('Claude reads evidence first, and DeepSeek answers when Claude fails', asyn
     const text = await upload(up('fallback.txt', 'text/plain', `ACLS Provider\nName: ${worker.name}\nCard No: AC-1002`));
     assert.deepEqual(calls.map((c) => c.body.model), ['claude-haiku-4-5-20251001', 'deepseek-flash']);
     assert.equal(db.get('SELECT doc_number FROM evidence WHERE id=?', text.data.id).doc_number, 'FALLBACK-1');
-    const error = (await admin.get('/api/health')).data.ai_error.message;
-    assert.match(error, /credit balance is too low/); assert.match(error, /DeepSeek answered instead/);
-    assert.ok(db.all('SELECT * FROM audit_log').some((a) => JSON.stringify(a).includes('DeepSeek answered instead')), 'the switch is in the audit log');
-    assert.equal((await admin.post('/api/ai/test')).status, 502, 'the connection test checks Claude itself');
+    assert.equal((await admin.get('/api/health')).data.ai_error.message, 'The main AI service did not answer, so the backup answered.');
+    assert.ok(db.all("SELECT * FROM audit_log WHERE type='AI_FALLBACK'").length, 'the switch is in the audit log');
+    assert.ok(!db.all("SELECT action FROM audit_log WHERE type LIKE 'AI_%'").some((a) => named.test(a.action)), 'the audit log names no provider');
+    assert.ok(!named.test((await admin.get('/api/ai/log')).text), 'nor does the AI call log');
+    assert.ok(db.all('SELECT attempts_json FROM ai_calls').some((r) => /credit balance is too low/.test(r.attempts_json)), 'the provider’s reason stays on the server');
 
     // DeepSeek cannot take a PDF, so a scanned page reaches it as a picture.
     calls = [];
@@ -353,8 +260,17 @@ test('Claude reads evidence first, and DeepSeek answers when Claude fails', asyn
     const none = await upload(up('both-down.jpg', 'image/jpeg', [255, 216, 255, 77]));
     assert.equal(calls.length, 2); assert.equal(none.data.status, 'needs_review');
     assert.ok(none.data.reasons.some((r) => /AI could not read/.test(r)));
-    assert.match((await admin.get('/api/health')).data.ai_error.message, /Claude \(Anthropic\).*DeepSeek/);
+    assert.equal((await admin.get('/api/health')).data.ai_error.message, 'The AI service did not answer.');
+
+    // Removing the approval stops the main service and the backup alike.
+    down = false;
+    assert.equal((await admin.post('/api/ai/approve', { approved: false })).data.approved, false);
+    assert.ok(db.all("SELECT * FROM audit_log WHERE type='AI_PROVIDER_REVOKED'").length);
+    failModel = 'claude-haiku-4-5-20251001'; calls = [];
+    await upload(up('revoked.txt', 'text/plain', `ACLS Provider\nName: ${worker.name}\nCard No: AC-1003`));
+    assert.equal(calls.length, 0);
   } finally {
+    await admin.post('/api/ai/approve', { approved: true });
     failModel = null; down = false;
     for (const k of Object.keys(env)) delete process.env[k];
   }
@@ -392,21 +308,20 @@ test('a value the AI gives that is not in the document is never trusted', async 
   } finally { delete process.env.DEEPSEEK_API_KEY; }
 });
 
+const zipOf = (files) => { // [{ name, data }] -> .zip (stored, no compression)
+  const zlib = require('zlib'), parts = [], dir = []; let at = 0;
+  for (const { name, data } of files) {
+    const nb = Buffer.from(name), crc = zlib.crc32(data), lh = Buffer.alloc(30), ch = Buffer.alloc(46);
+    lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(nb.length, 26);
+    ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(data.length, 24); ch.writeUInt16LE(nb.length, 28); ch.writeUInt32LE(at, 42);
+    parts.push(lh, nb, data); dir.push(ch, nb); at += 30 + nb.length + data.length;
+  }
+  const cd = Buffer.concat(dir), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, cd, end]);
+};
 test('a zip or an email upload becomes one piece of evidence per document, each with its own preview', async () => {
   const fixture = (n) => fs.readFileSync(path.join(__dirname, 'fixtures', n));
-  const zlib = require('zlib');
-  const zipOf = (files) => { // [{ name, data }] -> .zip (stored, no compression)
-    const parts = [], dir = []; let at = 0;
-    for (const { name, data } of files) {
-      const nb = Buffer.from(name), crc = zlib.crc32(data), lh = Buffer.alloc(30), ch = Buffer.alloc(46);
-      lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(nb.length, 26);
-      ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(data.length, 24); ch.writeUInt16LE(nb.length, 28); ch.writeUInt32LE(at, 42);
-      parts.push(lh, nb, data); dir.push(ch, nb); at += 30 + nb.length + data.length;
-    }
-    const cd = Buffer.concat(dir), end = Buffer.alloc(22);
-    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(at, 16);
-    return Buffer.concat([...parts, cd, end]);
-  };
   const worker = db.get("SELECT * FROM workers WHERE name LIKE 'Elena%'");
   const zip = zipOf([{ name: 'license.pdf', data: fixture('license-table-browser.pdf') }, { name: 'license.odt', data: fixture('license-table.odt') }, { name: '.DS_Store', data: Buffer.from('x') }]);
   const r = await admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, file: up('documents.zip', 'application/zip', zip) });
@@ -431,20 +346,54 @@ test('a zip or an email upload becomes one piece of evidence per document, each 
   const broken = await admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, file: up('broken.zip', 'application/zip', Buffer.from('PK\u0003\u0004 not a zip')) });
   assert.equal(broken.status, 422); assert.match(broken.data.error, /could not be opened/);
 
-  // Files Aegis cannot open are refused with the reason, and nothing is stored for a reviewer.
+  // Programs and oversized files are refused and nothing is stored.
   const stored = () => db.get('SELECT COUNT(*) n FROM evidence').n, before = stored();
   const program = await admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, file: up('setup.exe', 'application/x-msdownload', Buffer.concat([Buffer.from('MZ'), Buffer.alloc(500, 7)])) });
-  assert.equal(program.status, 422); assert.match(program.data.error, /^This file type cannot be read\. Upload a PDF/);
-  const fake = await admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, file: up('license.pdf', 'application/pdf', Buffer.from('just some words, renamed to .pdf')) });
-  assert.equal(fake.status, 422); assert.match(fake.data.error, /is named \.pdf but is not a PDF/);
+  assert.equal(program.status, 422); assert.match(program.data.error, /^This is a program, not a document/);
   const big = await admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, file: up('huge.pdf', 'application/pdf', Buffer.alloc(10 * 1024 * 1024 + 1, 32)) });
   assert.equal(big.status, 413); assert.match(big.data.error, /larger than 10 MB, the most Aegis accepts/);
-  assert.equal(stored(), before, 'none of them was stored');
+  assert.equal(stored(), before, 'neither was stored');
+  // Every other file is kept. One named .pdf that is really text is read as text; one nothing can
+  // open goes to a person, who is told to download it and check it.
+  const fake = await admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, file: up('license.pdf', 'application/pdf', Buffer.from('just some words, renamed to .pdf')) });
+  assert.equal(fake.status, 200); assert.equal(fake.data.status, 'needs_review');
+  assert.ok(fake.data.reasons.some((x) => /is named \.pdf but is not a PDF/.test(x)), fake.data.reasons.join(' | '));
+  const odd = await admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, file: up('scan.xyz', 'application/octet-stream', Buffer.alloc(400, 3)) });
+  assert.equal(odd.status, 200); assert.equal(odd.data.status, 'needs_review');
+  assert.ok(odd.data.reasons.some((x) => /could not open this file, so a person needs to download it and check it/.test(x)), odd.data.reasons.join(' | '));
+  assert.equal(stored(), before + 2);
   // In a zip, the unreadable file is listed as not uploaded and the good one is kept.
   const mixed = await admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, file: up('mixed.zip', 'application/zip', zipOf([{ name: 'tool.exe', data: Buffer.from('MZ binary') }, { name: 'card.txt', data: Buffer.from('BLS Provider card\nName: Zip Tester\nExpires: 2028-01-31\n') }])) });
   assert.equal(mixed.status, 200);
   assert.deepEqual(mixed.data.files.map((f) => f.filename), ['mixed.zip › card.txt']);
   assert.deepEqual(mixed.data.failed.map((f) => [f.filename, f.status]), [['tool.exe', 422]]);
+});
+
+test('a Word file holding only a scanned certificate is read by AI from its picture, and the reviewer sees the picture', async () => {
+  process.env.DEEPSEEK_API_KEY = KEY;
+  const worker = db.get("SELECT * FROM workers WHERE name LIKE 'Elena%'");
+  const scan = await require('sharp')({ create: { width: 500, height: 350, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 40 } } }).png().toBuffer();
+  const docx = zipOf([
+    { name: '[Content_Types].xml', data: Buffer.from('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>') },
+    { name: '_rels/.rels', data: Buffer.from('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>') },
+    { name: 'word/document.xml', data: Buffer.from('<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p/></w:body></w:document>') },
+    { name: 'word/media/image1.png', data: scan },
+  ]);
+  reply = { doc_type: 'acls_card', holder_name: worker.name, doc_number: 'WORD-SCAN-1', confidence: 0.9 };
+  calls = [];
+  try {
+    const r = await admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, control_key: 'CTRL-HC-ACLS', file: up('acls-scan.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', docx) });
+    assert.equal(r.status, 200);
+    assert.equal(calls.length, 1, 'the picture inside the Word file is sent');
+    assert.equal(calls[0].body.messages[0].content.filter((b) => b.type === 'image').length, 1);
+    assert.equal(r.data.status, 'needs_review');
+    assert.ok(r.data.reasons.some((x) => /read by AI from an image, so a person must confirm/.test(x)), r.data.reasons.join(' | '));
+    assert.equal(db.get('SELECT doc_number FROM evidence WHERE id=?', r.data.id).doc_number, 'WORD-SCAN-1');
+    const text = await admin.get(`/api/evidence/${r.data.id}/preview`);
+    assert.equal(text.data.pictures, 1, 'the review screen is told there is a picture to show');
+    const picture = await fetch(`${base}/api/evidence/${r.data.id}/preview?pictures=1`, { headers: { cookie: admin.cookie } });
+    assert.equal(picture.status, 200); assert.equal(picture.headers.get('content-type'), 'image/jpeg');
+  } finally { delete process.env.DEEPSEEK_API_KEY; }
 });
 
 // ---- The cases in the Aegis Evidence Test Kit ----
@@ -472,7 +421,7 @@ test('test kit: a scanned page inside a typed PDF is read from its picture and c
   try {
     reply = { doc_type: 'professional_license', holder_name: worker.name, doc_number: 'RN-748291', expires_on: '2027-12-31', confidence: 0.9 };
     calls = [];
-    const r = await admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, file: up('cover-and-scan.pdf', 'application/pdf', await coverAndScanPdf()) });
+    const r = await admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, control_key: 'CTRL-HC-LICENSE', file: up('cover-and-scan.pdf', 'application/pdf', await coverAndScanPdf()) });
     const sent = calls[0].body.messages[0].content;
     assert.match(sent[0].text, /Fax cover sheet/, 'the typed page goes as text');
     assert.equal(sent.filter((b) => b.type === 'image').length, 1, 'only the scanned page goes as a picture');
@@ -480,6 +429,61 @@ test('test kit: a scanned page inside a typed PDF is read from its picture and c
     assert.ok(r.data.reasons.some((x) => /came from the scanned page \(page 2\) and were read by AI/.test(x)), r.data.reasons.join(' | '));
     assert.ok(!r.data.reasons.some((x) => /does not appear in the document text/.test(x)), 'a scanned page is not called made up');
   } finally { delete process.env.DEEPSEEK_API_KEY; }
+});
+
+test('documents the workspace keeps from AI never reach the provider, and an administrator can change the list', async () => {
+  process.env.DEEPSEEK_API_KEY = KEY;
+  const worker = db.get("SELECT * FROM workers WHERE name LIKE 'Elena%'");
+  const upload = (name, bytes, control_key, mime = 'image/png') => admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, ...(control_key ? { control_key } : {}), file: up(name, mime, bytes) });
+  try {
+    const policy = (await admin.get('/api/ai/documents')).data;
+    assert.deepEqual(policy.blocked, ['i9_record', 'work_authorization', 'w4'], 'immigration records and W-4s start blocked');
+    assert.equal(policy.unidentified, true, 'the AI identifies files uploaded without a requirement');
+    assert.equal(policy.types.find((x) => x.key === 'i9_record').label, 'I-9 record');
+    assert.equal((await hr.get('/api/ai/documents')).status, 403);
+    assert.equal((await hr.post('/api/ai/documents', { blocked: [], unidentified: true })).status, 403);
+
+    reply = { doc_type: 'i9_record', holder_name: worker.name, confidence: 0.9 };
+    calls = [];
+    const i9 = await upload('i9-photo.png', [137, 80, 78, 71, 31], 'CTRL-IMM-I9');
+    assert.equal(calls.length, 0, 'a photo uploaded for the I-9 requirement is not sent');
+    assert.equal(i9.data.status, 'needs_review');
+    assert.ok(i9.data.reasons.some((x) => /AI reading is turned off for I-9 records/.test(x)), i9.data.reasons.join(' | '));
+
+    const w4 = await upload('w4.txt', Buffer.from(`Form W-4 Employee's Withholding Certificate\nName: ${worker.name}\nSSN: 123-45-6789`), 'CTRL-HC-ACLS', 'text/plain');
+    assert.equal(calls.length, 0, 'a file whose text names a blocked type is not sent, whatever it was uploaded for');
+    assert.ok(w4.data.id);
+
+    reply = { doc_type: 'acls_card', holder_name: worker.name, confidence: 0.9 };
+    await upload('no-requirement.png', [137, 80, 78, 71, 32]);
+    assert.equal(calls.length, 1, 'by default a photo without a requirement is sent, so the AI can say what it is');
+
+    // A workspace can hold such files back instead.
+    assert.equal((await admin.post('/api/ai/documents', { blocked: ['i9_record', 'work_authorization', 'w4'], unidentified: false })).status, 200);
+    calls = [];
+    const unknown = await upload('no-requirement-held.png', [137, 80, 78, 71, 36]);
+    assert.equal(calls.length, 0, 'held back once the workspace says so');
+    assert.ok(unknown.data.reasons.some((x) => /could not tell what this document is/.test(x)));
+
+    await upload('acls-photo.png', [137, 80, 78, 71, 33], 'CTRL-HC-ACLS');
+    assert.equal(calls.length, 1, 'an allowed document type is still read by AI');
+
+    assert.equal((await admin.post('/api/ai/documents', { blocked: ['passport'], unidentified: false })).status, 400);
+    assert.equal((await admin.post('/api/ai/documents', { blocked: [], unidentified: 'yes' })).status, 400);
+    const opened = (await admin.post('/api/ai/documents', { blocked: ['w4'], unidentified: true })).data;
+    assert.deepEqual(opened.blocked, ['w4']);
+    assert.equal(opened.types.find((x) => x.key === 'i9_record').allowed, true);
+    const entry = db.all("SELECT * FROM audit_log WHERE type='AI_DOCUMENTS_UPDATED'").at(-1);
+    assert.deepEqual(JSON.parse(entry.detail_json).allowed_now, ['i9_record', 'work_authorization'], 'the audit log says what was opened up');
+
+    calls = [];
+    await upload('i9-photo-allowed.png', [137, 80, 78, 71, 34], 'CTRL-IMM-I9');
+    await upload('no-requirement-allowed.png', [137, 80, 78, 71, 35]);
+    assert.equal(calls.length, 2, 'once allowed, both are read by AI');
+  } finally {
+    await admin.post('/api/ai/documents', { blocked: ['i9_record', 'work_authorization', 'w4'], unidentified: true });
+    delete process.env.DEEPSEEK_API_KEY;
+  }
 });
 
 test('test kit: a date that reads two ways goes to a person, even when the AI agrees with one reading', async () => {
@@ -693,4 +697,81 @@ test('a move is offered only when the name on the document is exactly one other 
   assert.equal(moveTarget(null, { ...ev, holder_name: 'Jordan Smith' }, { workers }), null, 'nobody by that name');
   assert.equal(moveTarget(null, { ...ev, status: 'accepted' }, { workers }), null, 'only documents waiting for review');
   assert.equal(moveTarget(null, { ...ev, subject_type: 'entity' }, { workers }), null);
+});
+
+test('every AI call and every document held back is in the AI call log, with no content', async () => {
+  process.env.DEEPSEEK_API_KEY = KEY;
+  const worker = db.get("SELECT * FROM workers WHERE name LIKE 'Elena%'");
+  const t = worker.tenant_id;
+  try {
+    assert.equal((await hr.get('/api/ai/log')).status, 403, 'administrators only');
+    assert.equal((await hr.get('/api/ai/overview')).status, 403);
+    reply = { doc_type: 'acls_card', holder_name: worker.name, doc_number: 'LOG-7781', confidence: 0.9 };
+    await admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, control_key: 'CTRL-HC-ACLS', file: up('acls-log.png', 'image/png', [137, 80, 78, 71, 71]) });
+    let row = (await admin.get('/api/ai/log')).data.rows[0];
+    assert.equal(row.purpose, 'document'); assert.equal(row.outcome, 'answered');
+    assert.ok(!('provider' in row) && !('model' in row) && !('attempts' in row), 'provider and model are not shown');
+    assert.equal(row.subject_name, worker.name); assert.equal(row.about, 'ACLS provider card upload');
+    assert.equal(row.sent_kind, '1 picture'); assert.ok(row.sent_bytes > 0);
+    assert.ok(!JSON.stringify(db.all('SELECT * FROM ai_calls')).includes('LOG-7781'), 'what the AI read is never stored in the log');
+
+    await admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, control_key: 'CTRL-IMM-I9', file: up('i9-log.png', 'image/png', [137, 80, 78, 71, 72]) });
+    row = (await admin.get('/api/ai/log?outcome=held_back')).data.rows[0];
+    assert.equal(row.outcome, 'withheld'); assert.match(row.reason, /I-9 records are blocked/);
+
+    guidance = null; classification = 'coverage';
+    await admin.post('/api/chat', { text: 'could you puzzle that out for me?', chat_id: null });
+    row = (await admin.get('/api/ai/log?purpose=chat')).data.rows[0];
+    assert.equal(row.purpose, 'chat'); assert.equal(row.actor, 'Sathinath'); assert.equal(row.sent_kind, 'Text');
+
+    const overview = (await admin.get('/api/ai/overview')).data;
+    assert.ok(overview.summary.calls >= 2 && overview.summary.held_back >= 1);
+    assert.equal(overview.chain.ok, true);
+    const csv = await fetch(`${base}/api/ai/log.csv`, { headers: { cookie: admin.cookie } });
+    assert.match(csv.headers.get('content-type'), /text\/csv/);
+    const head = (await csv.text()).split('\r\n')[0];
+    assert.match(head, /^Entry,Time \(UTC\),Purpose,/); assert.ok(!/Provider|Model/.test(head));
+
+    // A changed entry shows: the chain no longer verifies.
+    const first = db.get('SELECT seq, provider FROM ai_calls WHERE tenant_id=? ORDER BY seq LIMIT 1', t);
+    db.run('UPDATE ai_calls SET provider=? WHERE tenant_id=? AND seq=?', 'someone-else', t, first.seq);
+    assert.equal((await admin.get('/api/ai/overview')).data.chain.ok, false);
+    db.run('UPDATE ai_calls SET provider=? WHERE tenant_id=? AND seq=?', first.provider, t, first.seq);
+    assert.equal((await admin.get('/api/ai/overview')).data.chain.ok, true);
+  } finally { delete process.env.DEEPSEEK_API_KEY; }
+});
+
+test('AI runs only after the workspace approves it, and an administrator can pause it', async () => {
+  process.env.DEEPSEEK_API_KEY = KEY;
+  const worker = db.get("SELECT * FROM workers WHERE name LIKE 'Elena%'");
+  const upload = (n) => admin.post('/api/evidence', { subject_type: 'worker', subject_id: worker.id, control_key: 'CTRL-HC-ACLS', file: up(`acls-gate-${n}.png`, 'image/png', [137, 80, 78, 71, 80 + n]) });
+  reply = { doc_type: 'acls_card', holder_name: worker.name, confidence: 0.9 };
+  try {
+    assert.equal((await hr.post('/api/ai/pause', { paused: true })).status, 403);
+    assert.equal((await hr.post('/api/ai/approve', { approved: false })).status, 403);
+
+    let s = (await admin.post('/api/ai/pause', { paused: true })).data;
+    assert.equal(s.paused, true); assert.equal(s.active, false);
+    calls = []; await upload(1);
+    assert.equal(calls.length, 0, 'nothing is sent while AI is paused');
+    const held = (await admin.get('/api/ai/log?outcome=held_back')).data.rows[0];
+    assert.equal(held.reason, 'AI is paused for this workspace.', 'the log shows the document was held back');
+    s = (await admin.post('/api/ai/pause', { paused: false })).data;
+    assert.equal(s.active, true);
+    calls = []; await upload(2);
+    assert.equal(calls.length, 1);
+
+    s = (await admin.post('/api/ai/approve', { approved: false })).data;
+    assert.equal(s.approved, false); assert.equal(s.active, false);
+    calls = []; await upload(3);
+    assert.equal(calls.length, 0, 'AI set on the server is not used until the workspace approves it');
+    assert.equal((await admin.post('/api/ai/approve', { approved: 'yes' })).status, 400);
+    s = (await admin.post('/api/ai/approve', { approved: true })).data;
+    assert.equal(s.approved, true); assert.equal(s.approved_by, 'Sathinath');
+    for (const type of ['AI_PAUSED', 'AI_RESUMED', 'AI_PROVIDER_REVOKED', 'AI_PROVIDER_APPROVED']) assert.ok(db.get('SELECT 1 AS x FROM audit_log WHERE type=?', type), type);
+  } finally {
+    await admin.post('/api/ai/pause', { paused: false });
+    await admin.post('/api/ai/approve', { approved: true });
+    delete process.env.DEEPSEEK_API_KEY;
+  }
 });

@@ -2,21 +2,29 @@
 // Turns an uploaded evidence file into something Aegis can read: text, a PDF, or page images.
 //
 //   Text is taken out by code:  PDF (pdfjs-dist), Word .docx (mammoth), Word .doc (word-extractor),
-//                               RTF, OpenDocument .odt, web pages, plain text.
+//                               RTF, OpenDocument, Excel .xlsx, PowerPoint .pptx, web pages, plain text.
 //   Pictures are made by code:  photos (JPEG, PNG, WebP, GIF), iPhone HEIC (heic-convert), TIFF scans
-//                               and faxes (sharp), scanned PDF pages, Apple Pages previews.
+//                               and faxes (sharp), scanned PDF pages, Apple Pages previews, pictures
+//                               inside Word, OpenDocument, Excel and PowerPoint files, and any other
+//                               picture format the image library opens (SVG, JPEG 2000, ...).
 //   Containers are opened:      .zip folders, emails (.eml, Outlook .msg). Each document inside is
 //                               read as its own upload (see unpack).
-// The AI reads the text, the PDF or the pictures; see evidence.js.
+// The AI reads the text, the PDF or the pictures; see evidence.js. A file nothing here can open is
+// still kept and goes to a person; only programs are refused.
 const path = require('path'), zlib = require('zlib');
 
 const MAX_TEXT = 20000;
-const MAX_PAGES = 3;
+const MAX_PAGES = 10; // pages or pictures the AI sees from one file
+const PREVIEW_PAGES = 3; // pages stacked in the review-screen preview
 const PHOTO_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' };
 const AI_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 const extOf = (name) => (/\.([a-z0-9]+)$/i.exec(String(name || ''))?.[1] || '').toLowerCase();
 const unsupported = (note) => ({ kind: 'unsupported', text: '', note });
-const NOT_READABLE = 'This file type cannot be read. Upload a PDF, Word, OpenDocument or RTF document, a photo or scan (JPEG, PNG, HEIC, TIFF), a text file, an email or a .zip of these.';
+const NOT_READABLE = 'Aegis could not open this file, so a person needs to download it and check it. A PDF or a photo of the document can be read straight away.';
+// Programs are not documents and are not kept.
+const PROGRAM_EXT = new Set(['exe', 'dll', 'com', 'scr', 'msi', 'bat', 'cmd', 'ps1', 'vbs', 'js', 'jar', 'sh', 'apk', 'app', 'dmg']);
+const MACHINE_CODE = [0x7f454c46, 0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe]; // Linux and Mac programs
+const isProgram = (buf, ext) => PROGRAM_EXT.has(ext) || buf.toString('latin1', 0, 2) === 'MZ' || (buf.length >= 4 && MACHINE_CODE.includes(buf.readUInt32BE(0)));
 
 // ---------- PDF ----------
 let pdfjsPromise = null;
@@ -76,13 +84,14 @@ function simplePdfText(buf) {
 }
 
 async function readPdf(buf, note) {
-  let text = '', pages = 0, scanPages = [], opened = false;
-  try { ({ text, pages, scanPages } = await pdfjsText(buf)); opened = true; } catch { /* damaged or unusual PDF */ }
+  let text = '', pages = 0, scanPages = [], opened = false, locked = false;
+  try { ({ text, pages, scanPages } = await pdfjsText(buf)); opened = true; } catch (e) { locked = e?.name === 'PasswordException'; }
+  if (locked) return unsupported('This PDF is locked with a password, so Aegis and AI cannot open it. A person needs to check it, or ask for a copy without a password.');
   if (!usable(text)) text = simplePdfText(buf);
   text = usable(text).slice(0, MAX_TEXT);
-  // Not a PDF at all, only named .pdf (a PDF says so in its first bytes). A real PDF that will not
-  // open here is still kept, because the AI may read it.
-  if (!opened && !text && !buf.subarray(0, 1024).includes('%PDF-')) return unsupported('This file is named .pdf but is not a PDF, so it cannot be opened. Save or export it as PDF again and upload it again.');
+  // Not a PDF at all, only named .pdf (a PDF says so in its first bytes): read it as whatever it is.
+  // A real PDF that will not open here is still kept, because the AI may read it.
+  if (!opened && !text && !buf.subarray(0, 1024).includes('%PDF-')) return readOther(buf, '', 'This file is named .pdf but is not a PDF. It was read as what it really is; check it against the original.');
   // scanPages only matters when other pages have text; with no text at all the whole PDF is a scan.
   return { kind: 'pdf', text, pdf: buf, pages, scanPages: text ? scanPages : [], ...(note ? { note } : {}) };
 }
@@ -253,6 +262,33 @@ function zipEntries(buf) {
 }
 const isZip = (buf) => buf.length > 22 && buf.readUInt32LE(0) === 0x04034b50;
 
+// Pictures kept inside Word, OpenDocument, Excel, PowerPoint and Pages files: often the whole
+// certificate is a scan pasted into the document. Tiny ones (icons, bullets) are left out.
+const MEDIA = /(^|\/)(media|Pictures|Data)\/[^/]+\.(png|jpe?g|jfif|gif|webp|bmp|tiff?)$/i;
+async function officeImages(buf) {
+  const out = [];
+  for (const e of (isZip(buf) && zipEntries(buf)) || []) {
+    if (out.length >= MAX_PAGES) break;
+    if (!MEDIA.test(e.name) || e.size < 10 * 1024) continue;
+    let data; try { data = e.read(); } catch { continue; }
+    const ext = extOf(e.name), r = await readPicture(data, PHOTO_TYPES[ext] || (ext.startsWith('tif') ? 'image/tiff' : `image/${ext}`));
+    if (r.kind === 'image') out.push(...r.images);
+  }
+  return out.slice(0, MAX_PAGES);
+}
+const withImages = async (doc, buf) => { const images = await officeImages(buf); return images.length ? { ...doc, images } : doc; };
+// Excel and PowerPoint (and their OpenDocument kinds): the words in the cells and on the slides.
+const xmlText = (xml) => tidy(decodeEntities(String(xml).replace(/<\/(a:p|si|row)>/g, '\n').replace(/<\/c>/g, '\t').replace(/<[^>]+>/g, '')));
+const partNumber = (name) => +(/(\d+)\.xml$/.exec(name)?.[1] || 0);
+function sheetText(buf) {
+  const entries = (isZip(buf) && zipEntries(buf)) || [];
+  const parts = entries.filter((e) => /^(xl\/sharedStrings|xl\/worksheets\/sheet\d+|ppt\/slides\/slide\d+)\.xml$|^content\.xml$/.test(e.name)).sort((a, b) => partNumber(a.name) - partNumber(b.name));
+  if (!parts.length) return null;
+  // In a sheet, a cell marked t="s" holds only a number pointing into sharedStrings, which is read too.
+  const words = (e) => { const xml = e.read().toString('utf8'); return e.name === 'content.xml' ? odfText(xml) : xmlText(xml.replace(/<c\b[^>]*\bt="s"[^>]*>[\s\S]*?<\/c>/g, '<c></c>')); };
+  return tidy(parts.map(words).join('\n\n')).slice(0, MAX_TEXT);
+}
+
 async function readPages(buf) {
   const entries = zipEntries(buf) || [];
   const find = (re) => entries.filter((e) => re.test(e.name)).sort((a, b) => b.size - a.size)[0];
@@ -261,7 +297,9 @@ async function readPages(buf) {
   if (pdf) return readPdf(pdf.read(), preview);
   const jpg = find(/(^|\/)(preview(-web)?\.jpg|QuickLook\/Thumbnail\.jpg)$/i);
   if (jpg) return readPicture(jpg.read(), 'image/jpeg', preview);
-  return unsupported('This Apple Pages file has no preview Aegis can read. In Pages, choose File > Export To > PDF and upload the PDF.');
+  const images = await officeImages(buf);
+  if (images.length) return { kind: 'image', text: '', images, note: 'Read from the pictures inside this Apple Pages file. Check it against the original.' };
+  return unsupported('This Apple Pages file has no preview Aegis can read, so a person needs to open it and check it. In Pages, File > Export To > PDF makes a copy Aegis can read.');
 }
 
 // ---------- One document ----------
@@ -270,6 +308,7 @@ async function readPages(buf) {
 async function read(buf, mime = '', name = '') {
   mime = String(mime || '').toLowerCase();
   const ext = extOf(name), head = buf.subarray(0, 8);
+  if (isProgram(buf, ext)) return { ...unsupported('This is a program, not a document, so Aegis does not keep it. Upload the document itself, for example as a PDF or a photo.'), program: true };
   if (/pdf/.test(mime) || ext === 'pdf' || head.toString('latin1', 0, 5) === '%PDF-') return readPdf(buf);
   if (ext === 'heic' || ext === 'heif' || /image\/hei[cf]/.test(mime)) return readPicture(buf, 'image/heic');
   if (ext === 'tif' || ext === 'tiff' || mime === 'image/tiff') return readPicture(buf, 'image/tiff');
@@ -279,7 +318,7 @@ async function read(buf, mime = '', name = '') {
   if (ext === 'docx' || /wordprocessingml/.test(mime)) {
     try {
       const { value } = await require('mammoth').convertToHtml({ buffer: buf });
-      return { kind: 'word', text: htmlText(value).slice(0, MAX_TEXT) };
+      return withImages({ kind: 'word', text: htmlText(value).slice(0, MAX_TEXT) }, buf);
     } catch { return unsupported('This Word file could not be opened. It may be damaged or password-protected. Save it again as .docx or PDF.'); }
   }
   if (ext === 'doc' || /msword/.test(mime)) {
@@ -293,10 +332,24 @@ async function read(buf, mime = '', name = '') {
   if (ext === 'odt' || /opendocument\.text/.test(mime)) {
     const content = isZip(buf) && (zipEntries(buf) || []).find((e) => e.name === 'content.xml');
     if (!content) return unsupported('This OpenDocument file could not be opened. Save it again as .odt, .docx or PDF.');
-    return { kind: 'word', text: odfText(content.read().toString('utf8')).slice(0, MAX_TEXT) };
+    return withImages({ kind: 'word', text: odfText(content.read().toString('utf8')).slice(0, MAX_TEXT) }, buf);
+  }
+  if (['xlsx', 'xlsm', 'pptx', 'ods', 'odp'].includes(ext) || /spreadsheetml|presentationml|opendocument\.(spreadsheet|presentation)/.test(mime)) {
+    let text = null; try { text = sheetText(buf); } catch { /* damaged */ }
+    if (text === null) return unsupported('This Excel or PowerPoint file could not be opened. It may be damaged or password-protected, so a person needs to check it.');
+    return withImages({ kind: 'word', text }, buf);
   }
   if (/html/.test(mime) || ext === 'html' || ext === 'htm' || ext === 'xhtml') return { kind: 'html', text: htmlText(buf.toString('utf8')).slice(0, MAX_TEXT) };
   if (/^text\//.test(mime) || ['txt', 'csv', 'md', 'text', 'log'].includes(ext)) return { kind: 'text', text: buf.toString('utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n').slice(0, MAX_TEXT) };
+  return readOther(buf, mime);
+}
+// Any other file: a picture the image library can open (SVG, JPEG 2000, ...), or plain text under
+// another name. Only when neither works does a person have to open it.
+async function readOther(buf, mime, note) {
+  const picture = await readPicture(buf, mime || 'application/octet-stream', note);
+  if (picture.kind === 'image') return picture;
+  const text = usable(buf.toString('utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n'));
+  if (text) return { kind: 'text', text: text.slice(0, MAX_TEXT), ...(note ? { note } : {}) };
   return unsupported(NOT_READABLE);
 }
 
@@ -420,7 +473,7 @@ async function unpack(buf, mime = '', name = '') {
 function previewKind(mime, name) {
   const ext = extOf(name); mime = String(mime || '').toLowerCase();
   if (ext === 'pdf' || /pdf|^image\//.test(mime) || ['heic', 'heif', 'tif', 'tiff', 'bmp', 'avif', 'pages'].includes(ext) || PHOTO_TYPES[ext]) return 'image';
-  if (['docx', 'doc', 'rtf', 'odt', 'html', 'htm', 'txt', 'csv', 'md'].includes(ext) || /^text\/|wordprocessingml|msword|rtf|opendocument/.test(mime)) return 'text';
+  if (['docx', 'doc', 'rtf', 'odt', 'xlsx', 'xlsm', 'pptx', 'ods', 'odp', 'html', 'htm', 'txt', 'csv', 'md'].includes(ext) || /^text\/|wordprocessingml|spreadsheetml|presentationml|msword|rtf|opendocument/.test(mime)) return 'text';
   return null;
 }
 // Pages one under another in a single JPEG, with a grey gap between them.
@@ -434,16 +487,19 @@ async function stack(pages) {
   return sharp({ create: { width, height: top - gap, channels: 3, background: '#d9dee3' } }).composite(layers).jpeg({ quality: 82 }).toBuffer();
 }
 // The first pages as one picture (up to three, so a scanned page 2 is seen too), or the text Aegis
-// read, so a reviewer can compare it with the fields.
-async function preview(buf, mime, name) {
+// read, so a reviewer can compare it with the fields. pictures: the pictures inside a Word, Excel or
+// PowerPoint file, shown under its text.
+async function preview(buf, mime, name, { pictures = false } = {}) {
   const doc = await read(buf, mime, name);
-  if (doc.kind === 'pdf') { const pages = await pageImages(doc.pdf, MAX_PAGES); if (pages.length) return { type: 'image', data: await stack(pages), pages: pages.length }; }
-  if (doc.kind === 'image' && doc.images?.length) {
-    if (doc.images.length === 1) return { type: 'image', data: doc.images[0].data, mediaType: doc.images[0].mediaType, pages: 1 };
-    return { type: 'image', data: await stack(doc.images.map((i) => i.data)), pages: doc.images.length };
+  const shown = (doc.images || []).slice(0, PREVIEW_PAGES);
+  if (pictures || doc.kind === 'image') {
+    if (!shown.length) return null;
+    if (shown.length === 1) return { type: 'image', data: shown[0].data, mediaType: shown[0].mediaType, pages: 1 };
+    return { type: 'image', data: await stack(shown.map((i) => i.data)), pages: shown.length };
   }
-  if (doc.text) return { type: 'text', text: doc.text };
+  if (doc.kind === 'pdf') { const pages = await pageImages(doc.pdf, PREVIEW_PAGES); if (pages.length) return { type: 'image', data: await stack(pages), pages: pages.length }; }
+  if (doc.text || shown.length) return { type: 'text', text: doc.text || '', pictures: (doc.images || []).length };
   return null;
 }
 
-module.exports = { read, unpack, pageImages, preview, previewKind, usable, htmlText, rtfText, odfText };
+module.exports = { MAX_PAGES, read, unpack, pageImages, preview, previewKind, usable, htmlText, rtfText, odfText };

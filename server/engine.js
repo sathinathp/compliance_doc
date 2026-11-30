@@ -5,6 +5,7 @@ const db = require('./lib/db'), { clock, id, addDays, j, sha256, token, count } 
 const P = require('./platform'), R = require('./registry'), { evaluate } = require('./evaluator'), channels = require('./channels');
 const W = require('./lib/workspace');
 const CoworkerPolicy = require('./coworker-policy');
+const Templates = require('./templates');
 const { HttpError, SYSTEM } = P;
 const OPEN = "closed_at IS NULL";
 const BASE = () => process.env.AEGIS_BASE_URL || `http://localhost:${process.env.PORT || 4100}`;
@@ -42,6 +43,17 @@ function newLink(t, cs) {
   db.insert('submission_tokens', { token_hash: sha256(raw), tenant_id: t, case_id: cs.id, expires_at: new Date(clock.now().getTime() + 14 * 864e5).toISOString(), created_at: clock.iso() });
   return `${BASE()}/submit/${raw}`;
 }
+// One link for everything a worker has been asked for: it opens their checklist page.
+function newWorkerLink(t, workerId) {
+  const raw = token();
+  db.insert('worker_links', { token_hash: sha256(raw), tenant_id: t, worker_id: workerId, expires_at: new Date(clock.now().getTime() + 14 * 864e5).toISOString(), created_at: clock.iso() });
+  return `${BASE()}/checklist/${raw}`;
+}
+// How long an "accepted" message waits for others to the same worker. AEGIS_ACCEPTED_WAIT_MINUTES, 0 to 60.
+const acceptedWaitMs = () => {
+  const n = Number(process.env.AEGIS_ACCEPTED_WAIT_MINUTES);
+  return (Number.isFinite(n) && n >= 0 && n <= 60 ? n : 5) * 60e3;
+};
 function enqueueAction(t, a, actor = SYSTEM) {
   return db.tx(() => {
     const existing = db.get('SELECT * FROM actions WHERE tenant_id=? AND idempotency_key=?', t, a.idempotency_key);
@@ -55,7 +67,11 @@ function enqueueAction(t, a, actor = SYSTEM) {
       P.audit(t, 'APPROVAL_REQUESTED', a.recipient, `Awaiting approval: ${a.subject}`, actor, { case_id: a.case_id });
     } else {
       const payload = { action_id: row.id, ...(a.confirmed_follow_up && { confirmed_follow_up: a.confirmed_follow_up }) };
-      P.enqueue(t, 'send_action', payload, { dedupe: `send:${row.id}` });
+      if (a.bundle_worker && a.type === 'confirmation') {
+        // "Accepted" messages wait a few minutes, so documents sent in one sitting are confirmed in one email.
+        P.enqueue(t, 'send_worker_bundle', { worker_id: a.bundle_worker, group: 'accepted' }, { dedupe: `bundle:accepted:${t}:${a.bundle_worker}`, runAt: new Date(clock.now().getTime() + acceptedWaitMs()).toISOString() });
+      } else if (a.bundle_worker) P.enqueue(t, 'send_worker_bundle', { worker_id: a.bundle_worker }, { dedupe: `bundle:${t}:${a.bundle_worker}` });
+      else P.enqueue(t, 'send_action', payload, { dedupe: `send:${row.id}` });
     }
     return row;
   });
@@ -76,8 +92,8 @@ function planNext(t, cs, c) {
     const needLink = cs.gap_kind !== 'data';
     enqueueAction(t, { case_id: cs.id, pack_key: cs.pack_key, type: 'owner_task', idempotency_key: `${cs.id}:owner_task:1`, recipient: o.name, recipient_type: 'owner', subject: `${c.restricted ? 'Restricted review task' : 'Task'}: ${c.name}`, body: c.restricted ? `A restricted ${c.pack_name} review is assigned to you. Open Aegis to view it.${needLink ? ` Upload: ${newLink(t, cs)}` : ''}` : `${cs.subject_name}: ${cs.gap}${needLink ? ` Upload evidence: ${newLink(t, cs)}` : ' Please update the record.'}` });
   } else {
-    const first = worker.name.split(/[ ,]/)[0];
-    enqueueAction(t, { case_id: cs.id, pack_key: cs.pack_key, type: 'request_evidence', idempotency_key: `${cs.id}:request:1`, requires_approval: !!rem.request_requires_approval, recipient: worker.name, recipient_type: 'worker', subject: `Action needed: ${c.name}`, body: `Hi ${first}, we need your ${c.name}. ${cs.gap} Please upload it by ${cs.due_date} using your secure link: ${newLink(t, cs)}` });
+    const msg = Templates.render(t, 'request', { name: worker.name, requirement: c.name, reason: cs.gap, due: cs.due_date, link: newLink(t, cs) });
+    enqueueAction(t, { case_id: cs.id, pack_key: cs.pack_key, type: 'request_evidence', idempotency_key: `${cs.id}:request:1`, requires_approval: !!rem.request_requires_approval, recipient: worker.name, recipient_type: 'worker', subject: msg.subject, body: msg.body, bundle_worker: !c.restricted && !rem.request_requires_approval ? worker.id : null });
   }
 }
 function setState(t, cs, state, why, actor = SYSTEM) {
@@ -91,8 +107,20 @@ function closeCase(t, cs, closure, evIds, why) {
   db.run("UPDATE approvals SET status='withdrawn',note='Case closed',decided_at=? WHERE tenant_id=? AND case_id=? AND status='pending'", clock.iso(), t, cs.id);
   db.run("UPDATE actions SET status='cancelled' WHERE tenant_id=? AND case_id=? AND status='pending_approval'", t, cs.id);
   P.audit(t, 'CASE_CLOSED', cs.subject_name, `${cs.control_name}: closed (${closure.replace(/_/g, ' ')}). ${why}`, { name: 'Control Evaluator' }, { case_id: cs.id, detail: { evidence: realEv } });
+  if (closure === 'verified') notifyAccepted(t, cs);
 }
-const firstName = (name) => String(name || '').split(/[ ,]/)[0];
+// Tells a worker their document was accepted, but only a worker Aegis actually asked for it, and only
+// when the requirement passed with accepted evidence (a verified closure). A restricted case says nothing.
+function notifyAccepted(t, cs) {
+  if (cs.subject_type !== 'worker' || cs.restricted || W.pending(t)) return;
+  const c = R.effectiveControls(t).find((x) => x.key === cs.control_key);
+  if (!c || c.mode !== 'auto') return;
+  const asked = db.get("SELECT 1 AS x FROM actions WHERE tenant_id=? AND case_id=? AND recipient_type='worker' AND status='sent' AND type IN ('request_evidence','reminder','follow_up','notify')", t, cs.id);
+  const { worker } = audience(t, cs);
+  if (!asked || !worker || worker.status !== 'active') return;
+  const msg = Templates.render(t, 'accepted', { name: worker.name, requirement: c.name });
+  enqueueAction(t, { case_id: cs.id, pack_key: cs.pack_key, type: 'confirmation', idempotency_key: `${cs.id}:accepted`, recipient: worker.name, recipient_type: 'worker', subject: msg.subject, body: msg.body, bundle_worker: worker.id });
+}
 const noEndStop = (s) => String(s || '').trim().replace(/[.!?]+$/, '');
 // The gap as of right now, so a reminder says "expires in 16 days", not the count from the last check.
 function currentGap(t, cs, c) {
@@ -160,10 +188,10 @@ function notifyRejected(t, ev, reason) {
   const c = R.effectiveControls(t).find((x) => x.key === ev.control_key);
   if (!cs || !c || c.mode !== 'auto') return;
   const { worker } = audience(t, cs), o = owner(t, cs), toW = worker && c.remediation?.route === 'worker';
-  const body = toW
-    ? `Hi ${firstName(worker.name)}, the document you sent for your ${c.name} could not be accepted: ${noEndStop(reason)}. Please upload a replacement using your secure link: ${newLink(t, cs)}`
-    : `The document sent for ${cs.subject_name}'s ${c.name} could not be accepted: ${noEndStop(reason)}. Please upload a replacement: ${newLink(t, cs)}`;
-  enqueueAction(t, { case_id: cs.id, pack_key: cs.pack_key, type: 'notify', idempotency_key: `${cs.id}:rejected:${ev.id}`, recipient: toW ? worker.name : o?.name, recipient_type: toW ? 'worker' : 'owner', subject: `Please resubmit: ${c.name}`, body: c.restricted ? 'A restricted document needs to be resubmitted. Open Aegis for details.' : body });
+  const msg = toW && !c.restricted
+    ? Templates.render(t, 'resubmit', { name: worker.name, requirement: c.name, reject_reason: reason, link: newLink(t, cs) })
+    : { subject: `Please resubmit: ${c.name}`, body: c.restricted ? 'A restricted document needs to be resubmitted. Open Aegis for details.' : `The document sent for ${cs.subject_name}'s ${c.name} could not be accepted: ${noEndStop(reason)}. Please upload a replacement: ${newLink(t, cs)}` };
+  enqueueAction(t, { case_id: cs.id, pack_key: cs.pack_key, type: 'notify', idempotency_key: `${cs.id}:rejected:${ev.id}`, recipient: toW ? worker.name : o?.name, recipient_type: toW ? 'worker' : 'owner', subject: msg.subject, body: msg.body });
 }
 function evaluateSubject(t, type, s, trigger, only) {
   const controls = R.effectiveControls(t).filter((c) => c.subject === type && (!only || c.key === only));
@@ -243,7 +271,11 @@ async function sendAction(t, { action_id, confirmed_follow_up }) {
   const a = db.get('SELECT * FROM actions WHERE id=? AND tenant_id=?', action_id, t);
   if (!a || a.status !== 'queued') return; // retried or duplicate job: nothing to send again
   const cs = a.case_id ? db.get('SELECT * FROM cases WHERE id=? AND tenant_id=?', a.case_id, t) : null;
-  if (!cs || cs.closed_at) { db.update('actions', a.id, { status: 'cancelled' }); return; }
+  // An "accepted" message belongs to a case that closed verified; every other message needs an open case.
+  const closing = a.type === 'confirmation';
+  const caseFits = (target) => !!target && (closing ? target.closure === 'verified' : !target.closed_at);
+  if (!caseFits(cs)) { db.update('actions', a.id, { status: 'cancelled' }); return; }
+  if (!Templates.approved(t)) { holdForTemplates(t, cs.pack_key); return; }
   const stillConfirmed = (target) => !confirmed_follow_up || canDeliverConfirmedFollowUp(t, target, confirmed_follow_up);
   const cancelConfirmed = () => {
     const error = 'The case, recipient, requester’s access or coworker policy changed after confirmation.';
@@ -258,7 +290,7 @@ async function sendAction(t, { action_id, confirmed_follow_up }) {
     const pack = R.tenantPack(t, cs.pack_key);
     const target = db.get('SELECT * FROM cases WHERE id=? AND tenant_id=?', cs.id, t);
     const action = db.get('SELECT status,body,created_at FROM actions WHERE id=? AND tenant_id=?', a.id, t);
-    return !W.pending(t) && pack?.status === 'active' && pack.mode === 'auto' && target && !target.closed_at && target.owner_user_id === cs.owner_user_id
+    return !W.pending(t) && pack?.status === 'active' && pack.mode === 'auto' && caseFits(target) && target.owner_user_id === cs.owner_user_id
       && action?.status === 'queued' && action.body === a.body && action.created_at === a.created_at && stillConfirmed(target);
   };
   if (!maySend()) { R.pausePackActions(t, cs.pack_key); return; }
@@ -269,27 +301,101 @@ async function sendAction(t, { action_id, confirmed_follow_up }) {
     const channel = await channels.deliver(tn, { ...a, recipient_slack: canReceive ? recipient.slack_id : null, recipient_email: canReceive ? recipient.email : null }, maySend);
     if (channel === 'paused') {
       const current = db.get('SELECT * FROM cases WHERE id=? AND tenant_id=?', cs.id, t);
-      if (current?.closed_at) db.run("UPDATE actions SET status='cancelled' WHERE id=? AND tenant_id=? AND status='queued'", a.id, t);
+      if (!caseFits(current)) db.run("UPDATE actions SET status='cancelled' WHERE id=? AND tenant_id=? AND status='queued'", a.id, t);
       else if (!stillConfirmed(current)) cancelConfirmed();
       return;
     }
-    db.tx(() => {
-      db.update('actions', a.id, { status: 'sent', sent_at: clock.iso(), error: null });
-      const how = channel === 'outbox' ? 'kept in the Aegis outbox: no email or Slack is set up for this person, so it did not leave Aegis' : `sent by ${channel}`;
-      P.audit(t, a.type === 'reminder' ? 'AUTO_REMINDER' : 'MESSAGE_SENT', a.recipient, `${a.subject} (${how})`, a.automated ? SYSTEM : { name: a.created_by }, { case_id: a.case_id });
-      if (a.automated) P.bump(t, 'automated_messages');
-      if (cs && ['request_evidence', 'owner_task', 'reminder', 'follow_up'].includes(a.type)) {
-        const c = R.effectiveControls(t).find((x) => x.key === cs.control_key);
-        const every = c?.remediation?.reminder_every_days ?? 3;
-        const next = cs.gap_kind === 'data' ? null : new Date(clock.now().getTime() + every * 864e5).toISOString();
-        const u = { next_reminder_at: next };
-        if (a.type === 'reminder') u.reminders_sent = cs.reminders_sent + 1;
-        db.update('cases', cs.id, u);
-        if (['assigned', 'identified'].includes(cs.state)) setState(t, cs, 'requested', 'Evidence requested.');
-        else if (a.type === 'reminder' && cs.state === 'requested') setState(t, cs, 'following_up', 'Reminder sent. A reminder does not resolve the case.');
-      }
-    });
+    db.tx(() => recordSent(t, a, cs, channel));
   } catch (e) { db.update('actions', a.id, { error: e.message }); throw e; }
+}
+const howSent = (channel) => (channel === 'outbox' ? 'kept in the Aegis outbox: no email or Slack is set up for this person, so it did not leave Aegis' : `sent by ${channel}`);
+// Marks one message sent and moves its case on (requested, next reminder). `line` replaces the audit text.
+function recordSent(t, a, cs, channel, line = null) {
+  db.update('actions', a.id, { status: 'sent', sent_at: clock.iso(), error: null });
+  P.audit(t, a.type === 'reminder' ? 'AUTO_REMINDER' : 'MESSAGE_SENT', a.recipient, line || `${a.subject} (${howSent(channel)})`, a.automated ? SYSTEM : { name: a.created_by }, { case_id: a.case_id });
+  if (a.automated) P.bump(t, 'automated_messages');
+  if (cs && ['request_evidence', 'owner_task', 'reminder', 'follow_up'].includes(a.type)) {
+    const c = R.effectiveControls(t).find((x) => x.key === cs.control_key);
+    const every = c?.remediation?.reminder_every_days ?? 3;
+    const next = cs.gap_kind === 'data' ? null : new Date(clock.now().getTime() + every * 864e5).toISOString();
+    const u = { next_reminder_at: next };
+    if (a.type === 'reminder') u.reminders_sent = cs.reminders_sent + 1;
+    db.update('cases', cs.id, u);
+    if (['assigned', 'identified'].includes(cs.state)) setState(t, cs, 'requested', 'Evidence requested.');
+    else if (a.type === 'reminder' && cs.state === 'requested') setState(t, cs, 'following_up', 'Reminder sent. A reminder does not resolve the case.');
+  }
+}
+
+// ---- One email per worker
+// Requests and reminders to the same worker that are waiting at the same moment (a new hire, the daily
+// check) go as one email that lists every document and links to the worker's checklist page. Each
+// document keeps its own case and is checked exactly as if it were sent alone. Final reminders,
+// restricted cases, confirmations and follow-ups confirmed in chat always go on their own.
+// group "asks": requests and reminders; group "accepted": messages saying a document was accepted.
+function bundleable(t, workerId, group = 'asks') {
+  const controls = new Map(R.effectiveControls(t).map((c) => [c.key, c]));
+  const types = group === 'accepted' ? "('confirmation')" : "('request_evidence','reminder')";
+  const rows = db.all(`SELECT a.*, c.control_key AS case_control FROM actions a JOIN cases c ON c.id=a.case_id AND c.tenant_id=a.tenant_id
+    WHERE a.tenant_id=? AND a.status='queued' AND a.recipient_type='worker' AND a.type IN ${types}
+      AND c.subject_type='worker' AND c.subject_id=? AND c.restricted=0 ORDER BY a.created_at, a.id`, t, workerId);
+  const isFinal = (a) => a.type === 'reminder' && Number(a.idempotency_key.split(':').pop()) >= (controls.get(a.case_control)?.remediation?.max_reminders ?? 2);
+  return rows.filter((a) => !isFinal(a));
+}
+async function sendWorkerBundle(t, { worker_id, group = 'asks' }) {
+  // Runs a few rounds, so anything queued for this worker while an email was going out is sent too.
+  for (let round = 0; round < 5; round++) {
+    const rows = bundleable(t, worker_id, group);
+    if (!rows.length) return;
+    const kind = group === 'accepted' ? 'accepted_bundle' : rows.some((a) => a.type === 'request_evidence') ? 'request_bundle' : 'reminder_bundle';
+    if (rows.length === 1 || !Templates.isApproved(t, kind)) {
+      for (const a of rows) await sendAction(t, { action_id: a.id });
+    } else await sendCombined(t, worker_id, rows, kind);
+  }
+}
+// An "accepted" message belongs to a case that closed verified; requests and reminders need an open case.
+const caseFitsAction = (a, cs) => !!cs && (a.type === 'confirmation' ? cs.closure === 'verified' : !cs.closed_at);
+async function sendCombined(t, workerId, rows, kind) {
+  const ready = [];
+  for (const a of rows) {
+    const cs = db.get('SELECT * FROM cases WHERE id=? AND tenant_id=?', a.case_id, t);
+    if (!caseFitsAction(a, cs)) { db.update('actions', a.id, { status: 'cancelled' }); continue; }
+    if (!Templates.approved(t)) { holdForTemplates(t, cs.pack_key); continue; }
+    const pack = R.tenantPack(t, cs.pack_key);
+    if (W.pending(t) || pack?.status !== 'active' || pack.mode !== 'auto') { R.pausePackActions(t, cs.pack_key); continue; }
+    ready.push({ a, cs });
+  }
+  if (ready.length < 2) { for (const { a } of ready) await sendAction(t, { action_id: a.id }); return; }
+  const worker = db.get('SELECT * FROM workers WHERE id=? AND tenant_id=?', workerId, t);
+  const canReceive = worker?.status === 'active';
+  // Every message in the email must still be due when it leaves: none paused, cancelled or closed meanwhile.
+  const stillReady = () => !W.pending(t) && ready.every(({ a, cs }) => {
+    const pack = R.tenantPack(t, cs.pack_key);
+    return db.get('SELECT status FROM actions WHERE id=? AND tenant_id=?', a.id, t)?.status === 'queued'
+      && caseFitsAction(a, db.get('SELECT * FROM cases WHERE id=? AND tenant_id=?', cs.id, t)) && pack?.status === 'active' && pack.mode === 'auto';
+  });
+  const accepted = kind === 'accepted_bundle';
+  const items = ready.map(({ cs }) => (accepted ? { requirement: cs.control_name } : { requirement: cs.control_name, due: cs.due_date }));
+  const msg = Templates.render(t, kind, { name: worker.name, items, link: accepted ? '' : newWorkerLink(t, workerId) });
+  const tn = db.get('SELECT * FROM tenants WHERE id=?', t);
+  try {
+    const channel = await channels.deliver(tn, { id: ready[0].a.id, recipient: worker.name, recipient_type: 'worker', subject: msg.subject, body: msg.body, recipient_slack: canReceive ? worker.slack_id : null, recipient_email: canReceive ? worker.email : null }, stillReady);
+    if (channel === 'paused') return;
+    const how = howSent(channel);
+    db.tx(() => { for (const { a, cs } of ready) recordSent(t, a, cs, channel, `${cs.control_name}: included in one email to ${worker.name} listing ${ready.length} ${accepted ? 'accepted ' : ''}documents (${how})`); });
+  } catch (e) {
+    for (const { a } of ready) db.update('actions', a.id, { error: e.message });
+    throw e;
+  }
+}
+// Automatic messages are written with the company's approved templates. A workspace that has packs on
+// automatic requests but no approved templates (set up before templates existed) is put back to
+// validation mode, with its waiting messages paused, until an administrator approves them.
+function holdForTemplates(t, pack) {
+  db.tx(() => {
+    if (!db.run("UPDATE tenant_packs SET mode='shadow' WHERE tenant_id=? AND pack_key=? AND mode='auto'", t, pack).changes) return;
+    R.pausePackActions(t, pack);
+    P.audit(t, 'PACK_MODE', pack, 'Automatic requests paused: the message templates have not been approved. Approve them in Message templates, then turn automatic requests back on.');
+  });
 }
 function runReminders(t) {
   if (W.pending(t)) return;
@@ -302,16 +408,18 @@ function runReminders(t) {
       const n = cs.reminders_sent + 1, { worker } = audience(t, cs), o = owner(t, cs), toW = worker && c.remediation?.route === 'worker';
       db.update('cases', cs.id, { next_reminder_at: null });
       const gap = currentGap(t, cs, c);
-      const body = c.restricted
-        ? `Reminder ${n}: a restricted ${c.pack_name} review is waiting in Aegis.`
-        : toW
-          ? `Hi ${firstName(worker.name)}, this is reminder ${n} about your ${c.name}. ${gap} Please upload it using your secure link: ${newLink(t, cs)}`
-          : `Reminder ${n}: ${cs.subject_name} still needs ${c.name}. ${gap}`;
-      enqueueAction(t, { case_id: cs.id, pack_key: cs.pack_key, type: 'reminder', idempotency_key: `${cs.id}:reminder:${n}`, recipient: toW ? worker.name : o?.name || cs.owner_team, recipient_type: toW ? 'worker' : 'owner', subject: `Reminder ${n}: ${c.name}`, body });
+      // The last reminder before escalation uses the final-reminder wording.
+      const msg = toW && !c.restricted
+        ? Templates.render(t, n === max ? 'final' : 'reminder', { name: worker.name, requirement: c.name, reason: gap, due: cs.due_date, link: newLink(t, cs) })
+        : { subject: `Reminder ${n}: ${c.name}`, body: c.restricted ? `Reminder ${n}: a restricted ${c.pack_name} review is waiting in Aegis.` : `Reminder ${n}: ${cs.subject_name} still needs ${c.name}. ${gap}` };
+      enqueueAction(t, { case_id: cs.id, pack_key: cs.pack_key, type: 'reminder', idempotency_key: `${cs.id}:reminder:${n}`, recipient: toW ? worker.name : o?.name || cs.owner_team, recipient_type: toW ? 'worker' : 'owner', subject: msg.subject, body: msg.body, bundle_worker: toW && !c.restricted && n < max ? worker.id : null });
     } else if (!cs.escalated) {
       db.update('cases', cs.id, { escalated: 1, next_reminder_at: null });
       const o = owner(t, cs), gap = currentGap(t, cs, c);
-      enqueueAction(t, { case_id: cs.id, pack_key: cs.pack_key, type: 'escalation', idempotency_key: `${cs.id}:escalate:1`, recipient: o?.name || cs.owner_team, recipient_type: 'owner', subject: `Escalated: ${c.name}`, body: c.restricted ? 'A restricted case is unresolved after all reminders.' : `${cs.subject_name}: ${gap} No accepted evidence after ${max} reminders.` });
+      const msg = c.restricted
+        ? { subject: `Escalated: ${c.name}`, body: 'A restricted case is unresolved after all reminders.' }
+        : Templates.render(t, 'escalation', { name: cs.subject_name, requirement: c.name, reason: gap, reminder_count: max, case_link: `${BASE().replace(/\/+$/, '')}/#cases/${cs.id}` });
+      enqueueAction(t, { case_id: cs.id, pack_key: cs.pack_key, type: 'escalation', idempotency_key: `${cs.id}:escalate:1`, recipient: o?.name || cs.owner_team, recipient_type: 'owner', subject: msg.subject, body: msg.body });
       P.audit(t, 'CASE_ESCALATED', cs.subject_name, `${c.name}: escalated after ${max} unanswered reminders.`, SYSTEM, { case_id: cs.id });
       if (c.remediation?.on_escalate === 'assignment_review') {
         db.insert('approvals', { id: id('apr'), tenant_id: t, kind: 'assignment_review', ref_id: cs.id, case_id: cs.id, pack_key: cs.pack_key, title: `Assignment decision: ${cs.subject_name}`, detail: decisionDetail(gap), requested_by: SYSTEM.name, created_at: clock.iso() });
@@ -325,6 +433,7 @@ function setMode(t, user, pack, mode) {
   if (R.tenantPack(t, pack)?.status !== 'active') throw new HttpError(404, 'Activate this pack before changing its mode.');
   if (mode === 'auto') {
     W.requireVerified(t);
+    if (!Templates.approved(t)) throw new HttpError(409, 'Approve your message templates before turning on automatic requests. Workers only receive wording your company has approved.');
     const un = db.get(`SELECT COUNT(*) n FROM cases WHERE tenant_id=? AND pack_key=? AND ${OPEN} AND finding_verdict IS NULL`, t, pack).n;
     if (un) throw new HttpError(409, `${count(un, 'finding')} still ${un === 1 ? 'needs' : 'need'} owner validation before automatic requests can be turned on.`);
   }
@@ -338,27 +447,32 @@ function setMode(t, user, pack, mode) {
     for (const cs of db.all(`SELECT * FROM cases WHERE tenant_id=? AND pack_key=? AND ${OPEN} AND state='assigned' AND (finding_verdict IS NULL OR finding_verdict='confirmed')`, t, pack)) planNext(t, cs, controls.find((c) => c.key === cs.control_key));
   }
 }
+// Why a follow-up on this open case would not be sent, or null when it would. The case screens hide the
+// follow-up button and show this instead; followUp refuses for the same reasons.
+function followUpBlock(cs, c) {
+  if (c.mode !== 'auto') return 'Follow-ups are off while this pack is in validation mode. Switch the pack to automatic requests to send them.';
+  if (cs.finding_verdict === 'false_finding') return 'Follow-ups are off because this finding was marked false.';
+  if (cs.gap_kind === 'review') return 'Evidence is already waiting for review, so no follow-up is needed.';
+  return null;
+}
 function followUp(t, user, cs, confirmedRecipient = null) {
   P.assertPack(user, cs.pack_key);
   W.requireVerified(t);
   if (cs.closed_at) throw new HttpError(409, 'Case is closed.');
   const c = R.effectiveControls(t).find((x) => x.key === cs.control_key);
   if (!c) throw new HttpError(409, 'Control is no longer active.');
-  if (c.mode !== 'auto') return { sent: false, message: 'This pack is in validation mode, so nothing was sent.' };
-  if (cs.finding_verdict === 'false_finding') return { sent: false, message: 'This finding was marked false, so nothing was sent.' };
-  if (cs.gap_kind === 'review') return { sent: false, message: 'Evidence is already awaiting review.' };
+  const block = followUpBlock(cs, c);
+  if (block) return { sent: false, message: block };
   const { person, type } = followUpRecipient(t, cs, c), toW = type === 'worker';
   const gap = currentGap(t, cs, c);
-  const body = c.restricted
-    ? 'A restricted review needs your attention in Aegis.'
-    : toW
-      ? `Hi ${firstName(person.name)}, a follow-up from your compliance team about your ${c.name}. ${gap} Please upload it using your secure link: ${newLink(t, cs)}`
-      : `${cs.subject_name}: ${gap}${cs.gap_kind !== 'data' ? ` Upload: ${newLink(t, cs)}` : ''}`;
+  const msg = toW && !c.restricted
+    ? Templates.render(t, 'reminder', { name: person.name, requirement: c.name, reason: gap, due: cs.due_date, link: newLink(t, cs) })
+    : { subject: `Follow-up: ${c.name}`, body: c.restricted ? 'A restricted review needs your attention in Aegis.' : `${cs.subject_name}: ${gap}${cs.gap_kind !== 'data' ? ` Upload: ${newLink(t, cs)}` : ''}` };
   const confirmed_follow_up = confirmedRecipient && {
     actorId: user.id, actorEpoch: user.coworker_epoch, policyEpoch: confirmedRecipient.policyEpoch,
     controlKey: c.key, recipientId: confirmedRecipient.recipientId, recipientType: confirmedRecipient.recipientType,
   };
-  const a = enqueueAction(t, { case_id: cs.id, pack_key: cs.pack_key, type: 'follow_up', idempotency_key: `${cs.id}:manual:${clock.today()}`, recipient: person?.name, recipient_type: type, subject: `Follow-up: ${c.name}`, body, confirmed_follow_up }, user);
+  const a = enqueueAction(t, { case_id: cs.id, pack_key: cs.pack_key, type: 'follow_up', idempotency_key: `${cs.id}:manual:${clock.today()}`, recipient: person?.name, recipient_type: type, subject: msg.subject, body: msg.body, confirmed_follow_up }, user);
   return a.duplicate ? { sent: false, message: 'A follow-up was already sent today.' } : { sent: true, message: `Follow-up queued for ${person?.name}.` };
 }
 function followUpRecipient(t, cs, control) {
@@ -403,4 +517,4 @@ function decide(t, user, apr, decision, note) {
     }
   });
 }
-module.exports = { notifyRejected, loadCtx, evaluateSubject, evaluateTenant, evaluateById, sendAction, runReminders, setMode, followUp, followUpRecipient, recordVerdict, requestDecision, decide, enqueueAction, planNext, setState, currentFacility, OPEN };
+module.exports = { sendWorkerBundle, notifyRejected, loadCtx, evaluateSubject, evaluateTenant, evaluateById, sendAction, runReminders, setMode, followUp, followUpBlock, followUpRecipient, recordVerdict, requestDecision, decide, enqueueAction, planNext, setState, currentFacility, OPEN };

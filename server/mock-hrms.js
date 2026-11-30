@@ -38,7 +38,8 @@ async function emit(slug, secret, kind) {
   } else if (kind === 'termination') {
     w = people.find((p) => p.id === '105'); w.employment_status = 'terminated'; w._v = ++seq; type = 'worker.terminated';
   } else throw new Error('Unknown event');
-  const body = JSON.stringify({ id: `evt_${kind}_${seq}`, type, occurred_at: clock.iso(), worker: w });
+  // The id is unique across restarts; seq starts again at every restart, which made a new event look like a repeat.
+  const body = JSON.stringify({ id: `evt_${kind}_${seq}_${crypto.randomBytes(4).toString('hex')}`, type, occurred_at: clock.iso(), worker: w });
   const sig = 'sha256=' + crypto.createHmac('sha256', secret).update(body).digest('hex');
   const r = await fetch(`http://127.0.0.1:${process.env.ACTUAL_PORT}/api/webhooks/hrms/${slug}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-aegis-signature': sig }, body });
   return { status: r.status, type, worker: w.full_name, body };

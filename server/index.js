@@ -41,6 +41,7 @@ P.on('process_event', (t, p) => C.processHrmsEvent(t, p));
 P.on('evaluate_subject', (t, p) => E.evaluateById(t, p.type, p.id, p.trigger));
 P.on('evaluate_tenant', (t, p) => E.evaluateTenant(t, p.trigger));
 P.on('send_action', (t, p) => E.sendAction(t, p));
+P.on('send_worker_bundle', (t, p) => E.sendWorkerBundle(t, p));
 P.on('run_reminders', (t) => E.runReminders(t));
 P.on('digest', async (t) => {
   if (W.pending(t)) return;
@@ -93,7 +94,7 @@ function serve(res, file, root = PUB) {
   fs.createReadStream(fp).pipe(res);
 }
 // Hides secret path parts (worker upload tokens) in logs.
-const logPath = (p) => p.replace(/^(\/(?:api\/)?submit\/)[^/]+/, '$1<token>');
+const logPath = (p) => p.replace(/^(\/(?:api\/)?(?:submit|checklist)\/)[^/]+/, '$1<token>');
 function logRequest(req, status, started) {
   if (process.env.NODE_ENV === 'test' && !process.env.AEGIS_LOG_REQUESTS) return;
   console.log(`${new Date().toISOString()} ${req.method} ${logPath(new URL(req.url, 'http://x').pathname)} ${status} ${Date.now() - started}ms`);
@@ -117,7 +118,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname.startsWith('/mock-hrms/') && process.env.AEGIS_DEMO === '1') return mock.route(req, res, url);
     if (url.pathname.startsWith('/submit/')) return serve(res, 'submit.html', PUB);
-    if (/^\/worker-assets\/(?:tokens\.css|styles\.css|surfaces\.css|inter\.woff2|submit\.js)$/.test(url.pathname)) {
+    if (url.pathname.startsWith('/checklist/')) return serve(res, 'checklist.html', PUB);
+    if (/^\/worker-assets\/(?:tokens\.css|styles\.css|surfaces\.css|inter\.woff2|submit\.js|checklist\.js)$/.test(url.pathname)) {
       return serve(res, url.pathname.slice('/worker-assets/'.length), PUB);
     }
     if (!url.pathname.startsWith('/api/')) return serve(res, url.pathname === '/' ? 'index.html' : url.pathname.slice(1));
@@ -137,7 +139,7 @@ const server = http.createServer(async (req, res) => {
       if (!u) throw new P.HttpError(401, 'Please sign in.');
       if (req.method !== 'GET' && req.headers['x-aegis-client'] !== 'web') throw new P.HttpError(403, 'Missing client header.');
       ctx.user = { ...u, type: 'user' }; ctx.t = u.tenant_id;
-      if (req.method !== 'GET' && /^\/api\/(?:connectors|integrations\/slack)(?:\/|$)/.test(url.pathname)) W.requireVerified(ctx.t);
+      if (req.method !== 'GET' && /^\/api\/(?:connectors|integrations\/(?:slack|email))(?:\/|$)/.test(url.pathname)) W.requireVerified(ctx.t);
     }
     if (sandbox.blocksIntegration(req.method, url.pathname)) throw new P.HttpError(403, 'The sandbox uses the sample HRMS and the local message outbox.');
     const out = await route.fn(ctx);

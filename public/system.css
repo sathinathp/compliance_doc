@@ -1893,6 +1893,17 @@ a.view-card-name:hover { color: var(--primary); }
 .choice small { display: block; margin-top: 2px; color: var(--text-secondary); font-size: var(--fs-12); line-height: 1.45; }
 .choice.is-disabled { cursor: default; background: var(--bg-subtle); }
 .choice.is-disabled b { color: var(--text-secondary); }
+
+/* Connect email: where the company's mail lives. */
+.provider-list { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.provider-option { display: grid; gap: 2px; width: 100%; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.provider-option:hover:not(:disabled) { border-color: var(--primary); background: var(--brand-50); }
+.provider-option:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.provider-option b { font-size: var(--fs-14); font-weight: 600; }
+.provider-option span { color: var(--text-secondary); font-size: var(--fs-13); line-height: 1.45; }
+.provider-option small { margin-top: 4px; color: var(--text-muted); font-size: var(--fs-12); line-height: 1.45; }
+.provider-option:disabled { cursor: default; background: var(--bg-subtle); }
+.provider-option:disabled b { color: var(--text-secondary); }
 .channel-name { max-width: 320px; margin-top: var(--space-4); }
 
 @media (max-width: 900px) {
@@ -2371,3 +2382,41 @@ a.view-card-name:hover { color: var(--primary); }
 .place-col, .place-new { display: grid; gap: 14px; }
 .place-col .form-group { margin-bottom: 0; }
 .place-hint { margin: 6px 0 0; }
+
+/* ==========================================================================
+   MESSAGE TEMPLATES
+   ========================================================================== */
+/* The list is narrower than the editor, which holds the email preview. */
+:is(html, #aegis) #view .template-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  :is(html, #aegis) #view .template-layout { grid-template-columns: minmax(0, 1fr); }
+}
+:is(html, #aegis) #view .plain-card.template-approval.is-pending { background: var(--warn-bg); border-color: var(--warn-line); }
+.template-approval p { margin: 2px 0 0; }
+.template-editor .template-form { padding: var(--space-4) var(--space-5) 0; }
+:is(html, #aegis) #view textarea.template-body { height: auto; min-height: 250px; font-family: var(--font-sans); line-height: 1.55; resize: vertical; }
+.template-placeholders summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.template-placeholders ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: 6px; }
+.template-placeholders li { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: var(--space-3); font-size: 13px; color: var(--text-secondary); }
+.template-placeholders code { font-family: var(--font-mono); font-size: 12px; color: var(--text); }
+.template-preview { margin-top: var(--space-5); padding: var(--space-4) var(--space-5) var(--space-5); border-top: 1px solid var(--border); }
+.template-preview h4 { margin: 0; font-size: 14px; }
+.template-subject { margin: var(--space-2) 0 var(--space-3); }
+.template-subject .muted { margin-right: var(--space-2); }
+.template-frame { display: block; width: 100%; border: 1px solid var(--border); border-radius: var(--radius); background: #f3f5f6; overflow: hidden; }
+.template-confirm { display: flex; gap: var(--space-2); align-items: flex-start; cursor: pointer; }
+.template-confirm input { margin-top: 3px; accent-color: var(--brand-600); }
+
+/* ==========================================================================
+   AI AND DATA
+   ========================================================================== */
+.ai-summary { margin: 0 0 6px; color: var(--text); }
+.ai-chain { margin: 0 0 var(--space-4); }
+.delivery.tone-fail i { background: var(--fail-dot, #c2410c); }
+.delivery.tone-fail { color: var(--fail-fg); }
+.ai-reason { max-width: 46ch; }
+.ai-last-error { margin: var(--space-3) 0 0; }
+:is(html, #aegis) .audit-fields select.form-select { width: auto; min-width: 170px; }

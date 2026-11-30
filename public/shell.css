@@ -141,9 +141,13 @@ html.rail-collapsed .workspace-rail .rail-group-title { position: absolute; widt
   height: var(--workspace-bar-height); margin-left: var(--rail-width);
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 0 clamp(18px, 3vw, 48px);
-  background: rgb(255 255 255 / .92); backdrop-filter: saturate(1.4) blur(10px);
+  /* Solid, with a soft shadow: the page scrolls under it, and see-through text read as overlapping. */
+  background: rgb(255 255 255);
   border-bottom: 1px solid var(--nav-edge);
+  box-shadow: 0 1px 3px rgb(16 28 24 / .06);
 }
+/* Focus, links and scrollIntoView stop below the sticky top bar instead of under it. */
+html { scroll-padding-top: calc(var(--workspace-bar-height) + 12px); }
 .bar-start { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .org-context { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .org-initial {

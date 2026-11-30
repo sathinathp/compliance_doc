@@ -3,9 +3,13 @@ const crypto = require('crypto');
 const sandbox = require('./lib/sandbox');
 const W = require('./lib/workspace');
 const CoworkerPolicy = require('./coworker-policy');
+const AiPolicy = require('./ai-policy');
+const Templates = require('./templates');
+const Checklist = require('./checklist');
+const AiLog = require('./ai-log');
 const db = require('./lib/db'), { clock, id, sha256, token, j, count, US_STATES, hashPassword, checkPassword } = require('./lib/util');
 const docread = require('./lib/docread');
-const P = require('./platform'), R = require('./registry'), E = require('./engine'), Ev = require('./evidence'), C = require('./connectors'), V = require('./views'), Chat = require('./chat'), llm = require('./llm'), mock = require('./mock-hrms'), channels = require('./channels'), Slack = require('./slack');
+const P = require('./platform'), R = require('./registry'), E = require('./engine'), Ev = require('./evidence'), C = require('./connectors'), V = require('./views'), Chat = require('./chat'), llm = require('./llm'), mock = require('./mock-hrms'), channels = require('./channels'), Slack = require('./slack'), Email = require('./email'), SSO = require('./sso');
 const { HttpError } = P;
 const routes = [];
 const add = (m, p, fn, o = {}) => { const keys = []; const re = new RegExp('^' + p.replace(/:([a-z_]+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$'); routes.push({ m, re, keys, fn, o }); };
@@ -16,7 +20,7 @@ const getCase = (t, cid) => { const c = db.get('SELECT * FROM cases WHERE id=? A
 const seen = (u, c) => { if (c.restricted && !P.canSeeRestricted(u)) throw new HttpError(403, 'This case is restricted.'); };
 
 // ---- public
-add('GET', '/api/public/info', () => ({ signup: W.enabled(), demo: demo(), accounts: demo() ? [['sathinath@bluebix.demo', 'Bluebix admin (populated pilot)'], ['admin@northstar.demo', 'Northstar admin (blank external test)'], ['health@bluebix.demo', 'Healthcare compliance'], ['hr@bluebix.demo', 'HR (cannot see immigration)'], ['immigration@bluebix.demo', 'Immigration owner'], ['finance@bluebix.demo', 'Finance'], ['viewer@bluebix.demo', 'Read only']] : [], demo_password: demo() ? 'demo1234' : null }), { public: true });
+add('GET', '/api/public/info', () => ({ signup: W.enabled(), sso: SSO.available(), demo: demo(), accounts: demo() ? [['sathinath@bluebix.demo', 'Bluebix admin (populated pilot)'], ['admin@northstar.demo', 'Northstar admin (blank external test)'], ['health@bluebix.demo', 'Healthcare compliance'], ['hr@bluebix.demo', 'HR (cannot see immigration)'], ['immigration@bluebix.demo', 'Immigration owner'], ['finance@bluebix.demo', 'Finance'], ['viewer@bluebix.demo', 'Read only']] : [], demo_password: demo() ? 'demo1234' : null }), { public: true });
 const attempts = new Map();
 add('POST', '/api/login', ({ body, res }) => {
   const key = String(body.email || '').toLowerCase(), a = attempts.get(key) || { n: 0, at: Date.now() };
@@ -40,7 +44,7 @@ const signupAttempts = new Map();
 function requireSignup() {
   if (!W.enabled()) throw new HttpError(404, 'Workspace sign-up is unavailable.');
 }
-add('POST', '/api/signup', ({ req, res, body }) => {
+add('POST', '/api/signup', async ({ req, res, body }) => {
   requireSignup();
   if (req.headers['x-aegis-client'] !== 'web') throw new HttpError(403, 'Missing client header.');
   const now = Date.now();
@@ -50,30 +54,63 @@ add('POST', '/api/signup', ({ req, res, body }) => {
   if (++attempt.count > 20) throw new HttpError(429, 'Too many sign-up attempts. Try again in 15 minutes.');
   signupAttempts.set(address, attempt);
   const field = (key) => typeof body?.[key] === 'string' ? body[key] : '';
+  // Signing up after "Continue with Microsoft/Google": the email comes from them and is already confirmed.
+  const sso = field('sso') ? SSO.peekSignup(field('sso')) : null;
+  if (field('sso') && !sso) throw new HttpError(410, 'This sign-up has expired. Continue with Microsoft or Google again.');
   const orgName = field('org_name').trim(), adminName = field('admin_name').trim();
-  const email = field('email').trim().toLowerCase(), password = field('password');
+  const email = sso ? sso.email : field('email').trim().toLowerCase();
+  // People who sign up with Microsoft or Google sign in with them too; this password is never shown.
+  const password = sso ? token() : field('password');
   if (orgName.length < 2 || orgName.length > 120) throw new HttpError(400, 'Enter an organization name of 2 to 120 characters.');
   if (adminName.length < 2 || adminName.length > 120) throw new HttpError(400, 'Enter a full name of 2 to 120 characters.');
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Enter a valid work email.');
   if (password.length < 12 || password.length > 128) throw new HttpError(400, 'Use a password of 12 to 128 characters.');
+  if (sso) {
+    const made = db.tx(() => {
+      const { tenantId, userId } = W.createWorkspace({ orgName, adminName, email, password });
+      P.audit(tenantId, 'EMAIL_VERIFIED', adminName, `Signed up with ${SSO.LOGIN[sso.provider].name}, which confirmed ${email}.`, { name: adminName });
+      return createSession(userId);
+    });
+    SSO.takeSignup(field('sso'));
+    res.setHeader('set-cookie', sessionCookie(made, 43200));
+    return { ok: true, email_sent: false, email_confirmed_by: sso.provider };
+  }
   const signup = db.tx(() => {
     const { tenantId, userId } = W.createWorkspace({ orgName, adminName, email, password });
-    return { userId, session: createSession(userId), email: W.prepareEmail(tenantId, userId, { initial: true }) };
+    return { tenantId, userId, session: createSession(userId), email: W.prepareEmail(tenantId, userId, { initial: true }) };
   });
-  W.deliverTestEmail(signup.userId, signup.email);
   res.setHeader('set-cookie', sessionCookie(signup.session, 43200));
-  return { ok: true };
+  // The workspace exists even if the email fails; "Resend email" tries again.
+  const sent = await W.sendConfirmation(signup.tenantId, signup.userId, signup.email);
+  return { ok: true, email_sent: sent.sent, ...(sent.error ? { email_error: sent.error } : {}) };
+}, { public: true });
+// "Continue with Microsoft/Google": the button links here, and the browser goes on to their sign-in page.
+add('GET', '/api/auth/:provider', ({ p, res }) => {
+  let to;
+  try { to = SSO.start(p.provider); } catch (e) { to = `/#sso-error/${e.code || 'failed'}`; }
+  res.writeHead(302, { location: to, 'cache-control': 'no-store' });
+  res.end();
+  return res;
+}, { public: true });
+// The details Microsoft or Google confirmed, to fill in the sign-up form.
+add('GET', '/api/signup/sso/:handle', ({ p, res }) => {
+  requireSignup();
+  res.setHeader('Cache-Control', 'no-store');
+  const s = SSO.peekSignup(p.handle);
+  if (!s) throw new HttpError(410, 'This sign-up has expired. Continue with Microsoft or Google again.');
+  return { email: s.email, name: s.name, provider: s.provider, provider_name: SSO.LOGIN[s.provider].name };
 }, { public: true });
 add('GET', '/api/verify-email/inbox', ({ t, user, res }) => {
   requireSignup();
   res.setHeader('Cache-Control', 'no-store');
   return W.testEmail(t, user.id);
 });
-add('POST', '/api/verify-email/resend', ({ t, user }) => {
+add('POST', '/api/verify-email/resend', async ({ t, user }) => {
   requireSignup();
   const state = W.verification(t);
   if (!state || state.user_id !== user.id || state.verified_at) throw new HttpError(409, 'There is no email waiting for verification for this account.');
-  W.deliverTestEmail(user.id, W.prepareEmail(t, user.id));
+  const sent = await W.sendConfirmation(t, user.id, W.prepareEmail(t, user.id));
+  if (!sent.sent) throw new HttpError(502, sent.error);
   return { ok: true };
 });
 add('POST', '/api/verify-email', ({ t, user, body }) => {
@@ -92,7 +129,7 @@ add('GET', '/api/me', ({ t, user }) => {
   return {
     user: { id: user.id, name: user.name, email: user.email, role: user.role, role_label: P.ROLE_LABEL[user.role], can_restricted: P.canSeeRestricted(user), is_admin: P.isAdmin(user) },
     tenant: tn, demo: demo() && !verification, sandbox: sandbox.isActive(), today: clock.today(),
-    workspace_email: verification ? { pending: !verification.verified_at, can_verify: verification.user_id === user.id && W.enabled() } : null,
+    workspace_email: verification ? { pending: !verification.verified_at, can_verify: verification.user_id === user.id && W.enabled(), delivery: W.delivery() } : null,
   };
 });
 const tokenCase = (raw) => {
@@ -109,12 +146,24 @@ add('POST', '/api/submit/:token', async ({ p, body }) => {
   if (n > 20) throw new HttpError(429, 'Too many uploads. Please contact your coordinator.');
   const c = tokenCase(p.token), f = file(body);
   const ev = await Ev.intake(c.tenant_id, { subject_type: c.subject_type, subject_id: c.subject_id, control_key: c.control_key, ...f, source: 'secure_link', case_id: c.id }, { name: c.subject_name });
-  // A worker is told plainly when they sent something Aegis already has, so they do not send it again.
+  return { received: true, status: workerUploadText(ev) };
+}, { public: true });
+// A worker is told plainly when they sent something Aegis already has, so they do not send it again.
+// checked: the worker's checks already ran again (the checklist does this), so nothing is "being rerun".
+function workerUploadText(ev, checked = false) {
   const done = ev.status === 'accepted' || ev.status === 'covered';
-  const status = ev.duplicate ? (done ? 'We already have this file, and it is accepted. There is nothing more to do.' : 'We already have this file. It is waiting for review, so there is no need to send it again.')
+  return ev.duplicate ? (done ? 'We already have this file, and it is accepted. There is nothing more to do.' : 'We already have this file. It is waiting for review, so there is no need to send it again.')
     : ev.status === 'covered' ? 'Thanks. This document is already on file and accepted, so there is nothing more to do.'
-      : ev.status === 'accepted' ? 'Your document was accepted and the check is being rerun.' : 'Thanks. Your document was received and is waiting for review.';
-  return { received: true, status };
+      : ev.status === 'accepted' ? (checked ? 'Thanks. Your document was accepted.' : 'Your document was accepted and the check is being rerun.') : 'Thanks. Your document was received and is waiting for review.';
+}
+// The worker's checklist from a combined email: every open request behind one personal link.
+add('GET', '/api/checklist/:token', ({ p, res }) => { res.setHeader('Cache-Control', 'no-store'); return Checklist.view(p.token); }, { public: true });
+add('POST', '/api/checklist/:token/:case_id', async ({ p, body, res }) => {
+  const k = sha256('checklist:' + p.token), n = (limits.get(k) || 0) + 1; limits.set(k, n);
+  if (n > 60) throw new HttpError(429, 'Too many uploads. Please contact your compliance team.');
+  const ev = await Checklist.upload(p.token, p.case_id, file(body));
+  res.setHeader('Cache-Control', 'no-store');
+  return { received: true, status: workerUploadText(ev, true), checklist: Checklist.view(p.token) };
 }, { public: true });
 
 // ---- webhooks: authenticated by signature, not by session
@@ -167,9 +216,14 @@ add('GET', '/api/nav', ({ t, user }) => ({
   checked_at: db.get('SELECT MAX(evaluated_at) AS last FROM evaluations WHERE tenant_id=? AND is_current=1', t)?.last || null,
 }));
 add('GET', '/api/checks', ({ t, user, q }) => ({ rows: V.checks(t, user, { status: q.get('status'), pack: q.get('pack'), subject: q.get('subject') }), coverage: V.coverage(t) }));
-add('GET', '/api/cases', ({ t, user, q }) => V.listCases(t, user, { closed: q.get('closed') === '1', pack: q.get('pack') })
-  .map((c) => ({ ...c, can_act: user.role !== 'viewer' && P.canPack(user, c.pack_key) })));
-add('GET', '/api/cases/:id', ({ t, user, p }) => V.caseDetail(t, user, p.id));
+// follow_up_block: why a follow-up would not be sent (validation mode, false finding, awaiting review), or null.
+const followUpBlock = (controls, c) => { const control = !c.closed_at && controls.find((x) => x.key === c.control_key); return control ? E.followUpBlock(c, control) : null; };
+add('GET', '/api/cases', ({ t, user, q }) => {
+  const controls = R.effectiveControls(t);
+  return V.listCases(t, user, { closed: q.get('closed') === '1', pack: q.get('pack') })
+    .map((c) => ({ ...c, can_act: user.role !== 'viewer' && P.canPack(user, c.pack_key), follow_up_block: followUpBlock(controls, c) }));
+});
+add('GET', '/api/cases/:id', ({ t, user, p }) => { const c = V.caseDetail(t, user, p.id); return { ...c, follow_up_block: followUpBlock(R.effectiveControls(t), c) }; });
 add('POST', '/api/cases/chase-all', ({ t, user, body }) => {
   edit(user);
   W.requireVerified(t);
@@ -255,14 +309,15 @@ add('POST', '/api/evidence/:id/review', ({ t, user, p, body }) => { edit(user); 
 // Moves a document uploaded for the wrong person to the worker named on it, and checks it again for them.
 add('POST', '/api/evidence/:id/move', async ({ t, user, p, body }) => { edit(user); return uploadResult(t, await Ev.move(t, user, getEv(t, user, p.id), String(body.subject_id || ''))); });
 // The first page as a picture, or the text Aegis read, shown next to the fields on the review screen.
-add('GET', '/api/evidence/:id/preview', async ({ t, user, p, res }) => {
+// ?pictures=1: the pictures inside a Word, Excel or PowerPoint file, shown under its text.
+add('GET', '/api/evidence/:id/preview', async ({ t, user, p, q, res }) => {
   const e = getEv(t, user, p.id); if (!e.stored_path) throw new HttpError(404, 'Demo evidence has no file.');
   let data;
   try { data = await Ev.readFile(e); } catch (err) { console.error('[storage]', err.message); throw new HttpError(503, 'The document could not be read from storage.'); }
-  const view = await docread.preview(data, e.mime, e.filename);
+  const view = await docread.preview(data, e.mime, e.filename, { pictures: q.get('pictures') === '1' });
   if (!view) throw new HttpError(415, 'Aegis cannot show this file. Download it to open it.');
   P.audit(t, 'EVIDENCE_VIEWED', e.filename, 'Document preview shown.', user);
-  if (view.type === 'text') return { text: view.text };
+  if (view.type === 'text') return { text: view.text, pictures: view.pictures || 0 };
   res.writeHead(200, { 'content-type': view.mediaType || 'image/jpeg', 'cache-control': 'private, max-age=300', 'content-disposition': 'inline' }); res.end(view.data); return res;
 });
 add('GET', '/api/evidence/:id/file', async ({ t, user, p, res }) => {
@@ -542,29 +597,59 @@ add('POST', '/api/digest/send', async ({ t, user }) => {
   return { body, via };
 });
 
-// ---- AI engine: keys are write-only and stored encrypted
-add('GET', '/api/ai', ({ t, user }) => { P.assertAdmin(user); return llm.status(t); });
-add('POST', '/api/ai', async ({ t, user, body }) => {
+// ---- Message templates: the company's approved wording for requests, reminders and escalations.
+add('GET', '/api/templates', ({ t, user }) => { P.assertAdmin(user); return Templates.view(t); });
+add('POST', '/api/templates/approve', ({ t, user, body }) => { P.assertAdmin(user); return Templates.approve(t, user, body?.confirmed); });
+add('GET', '/api/templates/:kind/preview', ({ t, user, p, res }) => { P.assertAdmin(user); res.setHeader('Cache-Control', 'no-store'); return Templates.preview(t, p.kind); });
+add('POST', '/api/templates/:kind/reset', ({ t, user, p }) => { P.assertAdmin(user); return Templates.reset(t, user, p.kind); });
+add('POST', '/api/templates/:kind', ({ t, user, p, body }) => { P.assertAdmin(user); return Templates.saveDraft(t, user, p.kind, body); });
+
+// ---- AI and data: approved providers, the pause switch and the AI call log, on one page.
+add('GET', '/api/ai/overview', ({ t, user }) => {
   P.assertAdmin(user);
-  const cfg = llm.providerConfig(body, user);
-  try { await llm.test(t, cfg); } catch (e) { throw new HttpError(422, e.name === 'TimeoutError' ? 'The AI provider timed out.' : e.message); }
-  llm.save(t, cfg);
-  P.audit(t, 'AI_CONFIGURED', 'AI engine', `AI provider set to ${llm.PROVIDERS[cfg.provider].label}. Document sharing approved by ${user.name}.`, user);
+  return { status: llm.status(t), documents: aiDocuments(t), summary: AiLog.summary(t), chain: AiLog.verify(t) };
+});
+add('POST', '/api/ai/approve', ({ t, user, body }) => {
+  P.assertAdmin(user);
+  llm.setApproval(t, user, body?.approved);
+  if (body.approved) P.audit(t, 'AI_PROVIDER_APPROVED', 'AI engine', "AI approved. Aegis may send this workspace's documents and coworker questions to its AI service when AI is needed.", user);
+  else P.audit(t, 'AI_PROVIDER_REVOKED', 'AI engine', 'AI approval removed. Nothing from this workspace is sent to AI.', user);
   return llm.status(t);
 });
-add('POST', '/api/ai/test', async ({ t, user }) => {
+add('POST', '/api/ai/pause', ({ t, user, body }) => {
   P.assertAdmin(user);
-  const s = llm.status(t);
-  if (!s.configured) throw new HttpError(400, 'No AI key is set.');
-  if (!await llm.testSaved(t)) throw new HttpError(502, llm.lastError(t)?.message || 'The provider did not confirm the connection.');
-  return { ok: true, provider: s.provider_label };
+  llm.setPaused(t, user, body?.paused);
+  if (body.paused) P.audit(t, 'AI_PAUSED', 'AI engine', 'AI paused for this workspace. Nothing is sent to AI; documents are read by a person.', user);
+  else P.audit(t, 'AI_RESUMED', 'AI engine', 'AI resumed for this workspace.', user);
+  return llm.status(t);
 });
-add('POST', '/api/ai/remove', ({ t, user }) => { P.assertAdmin(user); llm.remove(t); P.audit(t, 'AI_CONFIGURED', 'AI engine', 'AI key removed.', user); return llm.status(t); });
+add('GET', '/api/ai/log', ({ t, user, q }) => { P.assertAdmin(user); return AiLog.search(t, q); });
+add('GET', '/api/ai/log.csv', ({ t, user, res }) => {
+  P.assertAdmin(user);
+  res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="aegis-ai-calls-${clock.today()}.csv"`, 'cache-control': 'no-store' });
+  res.end(AiLog.csv(t));
+  return res;
+});
+
+// Which document types may be sent to AI. Decided by Aegis before any file leaves the server.
+const aiDocuments = (t) => {
+  const policy = AiPolicy.get(t);
+  return {
+    ...policy,
+    types: Ev.DOC_TYPES.map((key) => ({ key, label: Ev.docName(key).replace(/^./, (c) => c.toUpperCase()), allowed: !policy.blocked.includes(key), suggested_block: AiPolicy.DEFAULT_BLOCKED.includes(key) })),
+  };
+};
+add('GET', '/api/ai/documents', ({ t, user }) => { P.assertAdmin(user); return aiDocuments(t); });
+add('POST', '/api/ai/documents', ({ t, user, body }) => {
+  P.assertAdmin(user);
+  AiPolicy.save(t, user, body, Ev.DOC_TYPES);
+  return aiDocuments(t);
+});
 
 // ---- Integrations page: chat connections. Keys are write-only, tested before saving and stored encrypted.
 const alertsChannel = (t) => j(db.get('SELECT channel_json FROM tenants WHERE id=?', t).channel_json, {});
 const TEAMS = { available: false, needs: ['App ID', 'Client secret', 'Tenant ID'], note: 'Teams is being built. Your Microsoft 365 administrator registers the Aegis bot in the Teams Developer Portal and gives you these three values.' };
-const integrations = (t) => { const ch = alertsChannel(t); return { slack: Slack.status(t, ch.type === 'slack' ? ch.channel : null), email: { configured: channels.emailConfigured() }, teams: TEAMS, events_url: `${(process.env.AEGIS_BASE_URL || '').replace(/\/+$/, '')}/api/webhooks/slack/${db.get('SELECT slug FROM tenants WHERE id=?', t).slug}` }; };
+const integrations = (t) => { const ch = alertsChannel(t); return { slack: Slack.status(t, ch.type === 'slack' ? ch.channel : null), email: { ...Email.status(t), configured: Email.connected(t) || channels.emailConfigured(), server: channels.emailConfigured() }, teams: TEAMS, events_url: `${(process.env.AEGIS_BASE_URL || '').replace(/\/+$/, '')}/api/webhooks/slack/${db.get('SELECT slug FROM tenants WHERE id=?', t).slug}` }; };
 add('GET', '/api/integrations', ({ t, user }) => { P.assertAdmin(user); return integrations(t); });
 add('POST', '/api/integrations/slack', async ({ t, user, body }) => {
   P.assertAdmin(user);
@@ -592,6 +677,80 @@ add('POST', '/api/integrations/slack/remove', ({ t, user }) => {
   Slack.remove(t);
   db.update('tenants', t, { channel_json: JSON.stringify({ type: 'outbox', channel: alertsChannel(t).channel || '#compliance-alerts' }) });
   P.audit(t, 'SLACK_REMOVED', 'Slack', 'Slack disconnected. Messages stay in the Aegis outbox until a chat tool is connected.', user);
+  return integrations(t);
+});
+
+// ---- Email: each company connects its own mailbox (server/email.js).
+// Microsoft and Google: the browser goes to their sign-in page and comes back to the callback below.
+add('POST', '/api/integrations/email/sign-in', ({ t, user, body }) => {
+  P.assertAdmin(user);
+  try { return Email.startSignIn(t, user, body); } catch (e) { throw new HttpError(422, e.message); }
+});
+// Microsoft and Google send the browser back here, both after connecting a company mailbox and after
+// "Continue with Microsoft/Google". The one-time state says which of the two it was.
+const redirect = (res, to) => { res.writeHead(302, { location: to, 'cache-control': 'no-store' }); res.end(); return res; };
+add('GET', '/api/oauth/callback', async ({ q, res }) => {
+  if (Email.ownsState(q.get('state'))) {
+    let outcome = 'email-connected';
+    try {
+      const r = await Email.finishSignIn(q);
+      P.audit(r.tenant, r.replaced ? 'EMAIL_UPDATED' : 'EMAIL_CONNECTED', 'Email', `${r.provider_label} connected. Worker messages are sent from ${r.sender_name} <${r.address}>${r.shared_mailbox ? ` (shared mailbox, signed in as ${r.account})` : ''}.`, { name: r.user_name });
+    } catch (e) {
+      outcome = 'email-failed';
+      if (e.tenant) {
+        Email.recordSignInError(e.tenant, e.message);
+        P.audit(e.tenant, 'EMAIL_CONNECT_FAILED', 'Email', e.message, { name: e.user_name || 'Administrator' });
+      } else console.error('[email] sign-in callback:', e.message);
+    }
+    return redirect(res, `/#integrations/${outcome}`);
+  }
+  let person;
+  try { person = await SSO.finish(q); } catch (e) {
+    if (!(e instanceof SSO.SignInError)) console.error('[sign-in]', e.message);
+    return redirect(res, `/#sso-error/${e.code || 'failed'}`);
+  }
+  const u = person.emails.map((e) => db.get('SELECT * FROM users WHERE lower(email)=?', e)).find(Boolean);
+  if (u) {
+    if (u.disabled_at) return redirect(res, '/#sso-error/disabled');
+    // Microsoft or Google just proved this email, so a waiting email confirmation is done too.
+    const confirmed = db.run('UPDATE workspace_verifications SET verified_at=?, token_hash=NULL, expires_at=NULL WHERE tenant_id=? AND user_id=? AND verified_at IS NULL', clock.iso(), u.tenant_id, u.id);
+    if (confirmed.changes) P.audit(u.tenant_id, 'EMAIL_VERIFIED', u.name, `Signed in with ${SSO.LOGIN[person.provider].name}, which confirmed ${u.email}.`, { name: u.name });
+    res.setHeader('set-cookie', sessionCookie(createSession(u.id), 43200));
+    return redirect(res, '/#overview');
+  }
+  if (W.enabled()) return redirect(res, `/#signup/sso/${SSO.holdSignup(person)}`);
+  return redirect(res, '/#sso-error/no-account');
+}, { public: true });
+add('POST', '/api/integrations/email/smtp', async ({ t, user, body }) => {
+  P.assertAdmin(user);
+  let r;
+  try { r = await Email.saveSmtp(t, user, body); } catch (e) { throw new HttpError(422, e.message); }
+  P.audit(t, r.replaced ? 'EMAIL_UPDATED' : 'EMAIL_CONNECTED', 'Email', `Email server ${r.host} connected. Worker messages are sent from ${r.sender_name} <${r.address}>.`, user);
+  return integrations(t);
+});
+add('POST', '/api/integrations/email/details', ({ t, user, body }) => {
+  P.assertAdmin(user);
+  let r;
+  try { r = Email.updateDetails(t, user, body); } catch (e) { throw new HttpError(422, e.message); }
+  P.audit(t, 'EMAIL_UPDATED', 'Email', `Sender changed to ${r.sender_name} <${r.address}>${r.reply_to ? `, replies to ${r.reply_to}` : ''}.`, user);
+  return integrations(t);
+});
+add('POST', '/api/integrations/email/test', async ({ t, user, body }) => {
+  P.assertAdmin(user);
+  const to = String(body.to || user.email || '').trim();
+  let r;
+  try { r = await Email.sendTest(t, to); } catch (e) {
+    P.audit(t, 'EMAIL_TEST', 'Email', `Test email to ${to} failed: ${e.message}`, user);
+    throw new HttpError(422, e.message);
+  }
+  P.audit(t, 'EMAIL_TEST', 'Email', `Test email sent to ${r.to} from ${r.from}.`, user);
+  return r;
+});
+add('POST', '/api/integrations/email/remove', ({ t, user }) => {
+  P.assertAdmin(user);
+  if (!Email.connected(t)) throw new HttpError(409, 'Email is not connected.');
+  Email.remove(t);
+  P.audit(t, 'EMAIL_REMOVED', 'Email', channels.emailConfigured() ? 'Email disconnected. Worker messages go through the server email service.' : 'Email disconnected. Worker messages stay in the Aegis outbox until email is connected.', user);
   return integrations(t);
 });
 
