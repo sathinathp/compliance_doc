@@ -304,14 +304,15 @@ add('POST', '/api/evidence/:id/review', ({ t, user, p, body }) => { edit(user); 
 // Moves a document uploaded for the wrong person to the worker named on it, and checks it again for them.
 add('POST', '/api/evidence/:id/move', async ({ t, user, p, body }) => { edit(user); return uploadResult(t, await Ev.move(t, user, getEv(t, user, p.id), String(body.subject_id || ''))); });
 // The first page as a picture, or the text Aegis read, shown next to the fields on the review screen.
-add('GET', '/api/evidence/:id/preview', async ({ t, user, p, res }) => {
+// ?pictures=1: the pictures inside a Word, Excel or PowerPoint file, shown under its text.
+add('GET', '/api/evidence/:id/preview', async ({ t, user, p, q, res }) => {
   const e = getEv(t, user, p.id); if (!e.stored_path) throw new HttpError(404, 'Demo evidence has no file.');
   let data;
   try { data = await Ev.readFile(e); } catch (err) { console.error('[storage]', err.message); throw new HttpError(503, 'The document could not be read from storage.'); }
-  const view = await docread.preview(data, e.mime, e.filename);
+  const view = await docread.preview(data, e.mime, e.filename, { pictures: q.get('pictures') === '1' });
   if (!view) throw new HttpError(415, 'Aegis cannot show this file. Download it to open it.');
   P.audit(t, 'EVIDENCE_VIEWED', e.filename, 'Document preview shown.', user);
-  if (view.type === 'text') return { text: view.text };
+  if (view.type === 'text') return { text: view.text, pictures: view.pictures || 0 };
   res.writeHead(200, { 'content-type': view.mediaType || 'image/jpeg', 'cache-control': 'private, max-age=300', 'content-disposition': 'inline' }); res.end(view.data); return res;
 });
 add('GET', '/api/evidence/:id/file', async ({ t, user, p, res }) => {
@@ -591,31 +592,6 @@ add('POST', '/api/digest/send', async ({ t, user }) => {
   return { body, via };
 });
 
-// ---- AI engine: keys are write-only and stored encrypted
-add('GET', '/api/ai', ({ t, user }) => { P.assertAdmin(user); return llm.status(t); });
-add('POST', '/api/ai', async ({ t, user, body }) => {
-  P.assertAdmin(user);
-  const cfg = llm.providerConfig(body, user);
-  try { await llm.test(t, cfg, user); } catch (e) { throw new HttpError(422, e.name === 'TimeoutError' ? 'The AI provider timed out.' : e.message); }
-  llm.save(t, cfg);
-  P.audit(t, 'AI_CONFIGURED', 'AI engine', `AI provider set to ${llm.PROVIDERS[cfg.provider].label}. Document sharing approved by ${user.name}.`, user);
-  return llm.status(t);
-});
-add('POST', '/api/ai/test', async ({ t, user }) => {
-  P.assertAdmin(user);
-  const s = llm.status(t);
-  if (!s.configured) throw new HttpError(400, 'No AI key is set.');
-  if (!await llm.testSaved(t, user)) throw new HttpError(502, llm.lastError(t)?.message || 'The provider did not confirm the connection.');
-  return { ok: true, provider: s.provider_label };
-});
-// The fallback provider gets the same documents as the main one, so each workspace approves it itself.
-add('POST', '/api/ai/fallback', ({ t, user, body }) => {
-  P.assertAdmin(user);
-  const label = llm.approveFallback(t, user, body?.approved);
-  if (label) P.audit(t, 'AI_FALLBACK_APPROVED', 'AI engine', `${label} approved as the fallback AI provider. Documents and questions may be sent to it when the main provider fails.`, user);
-  else P.audit(t, 'AI_FALLBACK_REVOKED', 'AI engine', 'Fallback AI provider turned off. Only the main provider receives documents and questions.', user);
-  return llm.status(t);
-});
 // ---- Message templates: the company's approved wording for requests, reminders and escalations.
 add('GET', '/api/templates', ({ t, user }) => { P.assertAdmin(user); return Templates.view(t); });
 add('POST', '/api/templates/approve', ({ t, user, body }) => { P.assertAdmin(user); return Templates.approve(t, user, body?.confirmed); });
@@ -630,16 +606,16 @@ add('GET', '/api/ai/overview', ({ t, user }) => {
 });
 add('POST', '/api/ai/approve', ({ t, user, body }) => {
   P.assertAdmin(user);
-  const label = llm.setApproval(t, user, body?.provider, body?.approved);
-  if (body.approved) P.audit(t, 'AI_PROVIDER_APPROVED', 'AI engine', `${label} approved. Aegis may send this workspace's documents and coworker questions to it when AI is needed.`, user, { detail: { provider: body.provider } });
-  else P.audit(t, 'AI_PROVIDER_REVOKED', 'AI engine', `${label} approval removed. Nothing from this workspace is sent to it.`, user, { detail: { provider: body.provider } });
+  llm.setApproval(t, user, body?.approved);
+  if (body.approved) P.audit(t, 'AI_PROVIDER_APPROVED', 'AI engine', "AI approved. Aegis may send this workspace's documents and coworker questions to its AI service when AI is needed.", user);
+  else P.audit(t, 'AI_PROVIDER_REVOKED', 'AI engine', 'AI approval removed. Nothing from this workspace is sent to AI.', user);
   return llm.status(t);
 });
 add('POST', '/api/ai/pause', ({ t, user, body }) => {
   P.assertAdmin(user);
   llm.setPaused(t, user, body?.paused);
-  if (body.paused) P.audit(t, 'AI_PAUSED', 'AI engine', 'AI paused for this workspace. Nothing is sent to any AI provider; documents are read by a person.', user);
-  else P.audit(t, 'AI_RESUMED', 'AI engine', 'AI resumed for this workspace, with the approved providers only.', user);
+  if (body.paused) P.audit(t, 'AI_PAUSED', 'AI engine', 'AI paused for this workspace. Nothing is sent to AI; documents are read by a person.', user);
+  else P.audit(t, 'AI_RESUMED', 'AI engine', 'AI resumed for this workspace.', user);
   return llm.status(t);
 });
 add('GET', '/api/ai/log', ({ t, user, q }) => { P.assertAdmin(user); return AiLog.search(t, q); });
@@ -664,7 +640,6 @@ add('POST', '/api/ai/documents', ({ t, user, body }) => {
   AiPolicy.save(t, user, body, Ev.DOC_TYPES);
   return aiDocuments(t);
 });
-add('POST', '/api/ai/remove', ({ t, user }) => { P.assertAdmin(user); llm.remove(t); P.audit(t, 'AI_CONFIGURED', 'AI engine', 'AI key removed.', user); return llm.status(t); });
 
 // ---- Integrations page: chat connections. Keys are write-only, tested before saving and stored encrypted.
 const alertsChannel = (t) => j(db.get('SELECT channel_json FROM tenants WHERE id=?', t).channel_json, {});

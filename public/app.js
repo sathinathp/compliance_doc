@@ -159,7 +159,7 @@ const NAV = [
 const NAV_ORG = [['setup', 'Company setup'], ['integrations', 'Connections'], ['templates', 'Message templates'], ['ai', 'AI and data'], ['settings', 'Settings']];
 // Dashboards opens to its standard views (the ids match the built-in dashboards on the server).
 const DASH_VIEWS = [['builtin-readiness', 'Readiness'], ['builtin-expiring', 'Expiring soon'], ['builtin-gaps', 'Open gaps'], ['builtin-missing', 'Missing documents'], ['builtin-coverage', 'Coverage']];
-const HEAD = { overview: ['Workspace', 'Overview', 'Current status across activated packs, accepted evidence and open remediation.'], setup: ['Organization', 'Company setup', 'Get your organization ready: bring in your people, confirm requirements, and run the first check.'], cases: ['Workspace', 'Cases', 'Each gap moves from identified to closed. Only accepted evidence closes a case.'], approvals: ['Workspace', 'Approvals', 'Consequential actions wait here for an authorized person.'], evidence: ['Workspace', 'Evidence', 'AI proposes matches and fields. Uncertain documents go to a person.'], checks: ['Records', 'Checks', 'Every result has a reason, evidence references and a control version.'], workers: ['Records', 'Workers', 'Per-pack status for each worker. One pack never hides another.'], packs: ['Records', 'Compliance packs', 'Versioned packs reviewed and activated by an authorized person.'], controls: ['Records', 'Control rules', 'Draft, preview and approve changes before they take effect.'], integrations: ['Organization', 'Connections', 'Manage workforce sync, reporting channels, and message delivery.'], dashboards: ['Reporting', 'Dashboards', 'Readiness, expirations and gaps, counted from current checks.'], reports: ['Reporting', 'Reports', 'Reports to share with clients, auditors and managers.'], notices: ['Workspace', 'Tax notices', 'Letters from tax agencies and the replies Finance approves.'], metrics: ['Reporting', 'Pilot metrics', 'How the pilot is going, measured from Aegis records.'], audit: ['Reporting', 'Audit history', 'Every check, request and decision, in order. Entries cannot be edited or deleted.'], settings: ['Organization', 'Settings', 'Users, roles, reporting channel and schedules.'], ai: ['Organization', 'AI and data', 'Which AI providers may receive your documents and questions, which documents they may read, and a record of every call.'], templates: ['Organization', 'Message templates', 'The words Aegis uses when it writes to your workers and case owners. Workers only receive wording your company has approved.'] };
+const HEAD = { overview: ['Workspace', 'Overview', 'Current status across activated packs, accepted evidence and open remediation.'], setup: ['Organization', 'Company setup', 'Get your organization ready: bring in your people, confirm requirements, and run the first check.'], cases: ['Workspace', 'Cases', 'Each gap moves from identified to closed. Only accepted evidence closes a case.'], approvals: ['Workspace', 'Approvals', 'Consequential actions wait here for an authorized person.'], evidence: ['Workspace', 'Evidence', 'AI proposes matches and fields. Uncertain documents go to a person.'], checks: ['Records', 'Checks', 'Every result has a reason, evidence references and a control version.'], workers: ['Records', 'Workers', 'Per-pack status for each worker. One pack never hides another.'], packs: ['Records', 'Compliance packs', 'Versioned packs reviewed and activated by an authorized person.'], controls: ['Records', 'Control rules', 'Draft, preview and approve changes before they take effect.'], integrations: ['Organization', 'Connections', 'Manage workforce sync, reporting channels, and message delivery.'], dashboards: ['Reporting', 'Dashboards', 'Readiness, expirations and gaps, counted from current checks.'], reports: ['Reporting', 'Reports', 'Reports to share with clients, auditors and managers.'], notices: ['Workspace', 'Tax notices', 'Letters from tax agencies and the replies Finance approves.'], metrics: ['Reporting', 'Pilot metrics', 'How the pilot is going, measured from Aegis records.'], audit: ['Reporting', 'Audit history', 'Every check, request and decision, in order. Entries cannot be edited or deleted.'], settings: ['Organization', 'Settings', 'Users, roles, reporting channel and schedules.'], ai: ['Organization', 'AI and data', 'Whether Aegis may use AI for your workspace, which documents it may read, and a record of every call.'], templates: ['Organization', 'Message templates', 'The words Aegis uses when it writes to your workers and case owners. Workers only receive wording your company has approved.'] };
 
 // Ticked cases on the Cases page (ids). Cleared when the tab or page changes.
 const caseSel = new Set();
@@ -644,7 +644,7 @@ const AUDIT_LABEL = {
   FINDING_REVIEWED: 'Finding reviewed', EVIDENCE_MATCHED: 'Evidence matched', EVIDENCE_ACCEPTED: 'Evidence accepted', EVIDENCE_REJECTED: 'Evidence rejected', EVIDENCE_REVIEW: 'Sent to review', EVIDENCE_VIEWED: 'Evidence opened', EVIDENCE_DUPLICATE: 'Duplicate kept', EVIDENCE_COPY: 'Same file uploaded again', EVIDENCE_MOVED: 'Moved to the right person',
   APPROVAL_REQUESTED: 'Approval requested', APPROVAL_DECIDED: 'Decision made', APPROVAL_UPDATED: 'Approval updated', READINESS_REOPENED: 'Readiness reopened',
   MESSAGE_SENT: 'Message', DIGEST_SENT: 'Digest posted', DIGEST_OUTBOX: 'Digest saved', DIGEST_FAILED: 'Digest failed', CHAT_COMMAND: 'Coworker request', COWORKER_POLICY_UPDATED: 'Coworker policy updated',
-  AI_CONFIGURED: 'AI provider changed', AI_FALLBACK_APPROVED: 'Fallback AI approved', AI_FALLBACK_REVOKED: 'Fallback AI turned off', AI_FALLBACK: 'Fallback AI answered', AI_ERROR: 'AI failed', AI_DOCUMENTS_UPDATED: 'AI document reading changed', TEMPLATE_EDITED: 'Message template edited', AI_PROVIDER_APPROVED: 'AI provider approved', AI_PROVIDER_REVOKED: 'AI provider approval removed', AI_PAUSED: 'AI paused', AI_RESUMED: 'AI resumed', TEMPLATES_APPROVED: 'Message templates approved',
+  AI_CONFIGURED: 'AI provider changed', AI_FALLBACK_APPROVED: 'Fallback AI approved', AI_FALLBACK_REVOKED: 'Fallback AI turned off', AI_FALLBACK: 'Fallback AI answered', AI_ERROR: 'AI failed', AI_DOCUMENTS_UPDATED: 'AI document reading changed', TEMPLATE_EDITED: 'Message template edited', AI_PROVIDER_APPROVED: 'AI approved', AI_PROVIDER_REVOKED: 'AI approval removed', AI_PAUSED: 'AI paused', AI_RESUMED: 'AI resumed', TEMPLATES_APPROVED: 'Message templates approved',
   WORKER_ADDED: 'Worker added', WORKER_UPDATED: 'Worker updated', ROSTER_IMPORT: 'Roster imported', ASSIGNMENT_CHANGED: 'Assignment changed', HRMS_EVENT: 'HRMS update', HRMS_SYNC: 'HRMS sync',
   PACK_ACTIVATED: 'Pack activated', PACK_MODE: 'Pack mode changed', CONTROL_DRAFTED: 'Rule drafted', DASHBOARD_CREATED: 'View saved', DASHBOARD_DELETED: 'View deleted', USER_ADDED: 'User added',
 };
@@ -1224,9 +1224,8 @@ const VIEWS = {
   async ai() {
     scope(null);
     const [o, log] = await Promise.all([api('/api/ai/overview'), api(aiLogUrl())]);
-    aiProviderLabels = Object.fromEntries(o.status.providers.map((x) => [x.key, x.label]));
     aiLog = { rows: log.rows, more: log.has_more, total: log.total };
-    return h`<div class="stack">${aiStatusBar(o.status)}${aiProvidersPanel(o.status)}${aiActivityPanel(o)}${aiDocumentsPanel(o.documents)}</div>`;
+    return h`<div class="stack">${aiStatusBar(o.status)}${aiActivityPanel(o)}${aiDocumentsPanel(o.documents)}</div>`;
   },
   async templates(arg) {
     scope(null);
@@ -1296,37 +1295,28 @@ function coworkerPolicyPanel({ policy, ai_calls_today, limits }) {
 }
 
 // ---- AI and data page
-let aiFilter = { purpose: '', outcome: '', q: '' }, aiLog = { rows: [], more: false, total: 0 }, aiProviderLabels = {};
+let aiFilter = { purpose: '', outcome: '', q: '' }, aiLog = { rows: [], more: false, total: 0 };
 const aiLogUrl = (before) => `/api/ai/log?${new URLSearchParams(Object.entries({ ...aiFilter, before: before || '' }).filter(([, v]) => v)).toString()}`;
 const AI_PURPOSE = { document: 'Document reading', chat: 'Coworker question', connection_test: 'Connection test' };
 const AI_OUTCOME = { answered: ['Answered', 'pill-pass'], fallback: ['Backup answered', 'pill-warn'], failed: ['Failed', 'pill-fail'], withheld: ['Held back', 'pill-na'], limited: ['Daily limit', 'pill-na'], not_sent: ['Not sent', 'pill-na'] };
 const byteSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} bytes`);
 function aiStatusBar(s) {
-  const [title, text, tone, button] = s.paused
-    ? ['AI is paused', `Paused by ${s.paused_by} on ${dt(s.paused_at)} UTC. Nothing is sent to any AI provider; documents are read by a person.`, 'is-pending', h`<button type="button" class="btn-submit-green" data-act="aiPause" data-paused="false">Resume AI</button>`]
-    : !s.configured ? ['No AI provider is set up', 'The Aegis operator has not set an AI provider on this server. Documents are read by a person.', 'is-pending', '']
-      : !s.main_approved ? ['AI is off', `Approve ${s.provider_label} below to let Aegis read documents and answer questions with it. Until then, documents are read by a person.`, 'is-pending', '']
-        : ['AI is on', 'Documents and questions go only to the providers you approved, and every call is recorded below.', 'is-approved', h`<button type="button" class="btn-cancel" data-act="aiPause" data-paused="true">Pause AI</button>`];
-  return h`<div class="plain-card template-approval ${tone}"><div class="between"><div><strong>${title}</strong><p class="muted small">${text}</p></div>${button}</div></div>`;
-}
-function aiProvidersPanel(s) {
-  const rows = [
-    s.configured && { role: 'Main', note: 'Reads documents and answers coworker questions.', provider: s.provider, label: s.provider_label, model: s.model, approved: s.main_approved, by: s.main_approved_by, at: s.main_approved_at },
-    s.fallback && { role: 'Backup', note: 'Answers only when the main provider fails.', provider: s.fallback.provider, label: s.fallback.provider_label, model: s.fallback.model, approved: s.fallback.approved, by: s.fallback.approved_by, at: s.fallback.approved_at },
-  ].filter(Boolean);
-  return card('AI providers', 'The companies Aegis may send this workspace’s documents and questions to. The Aegis operator sets them up; your approval decides whether this workspace uses them.', h`
-    ${table(['Provider', 'Role', 'Approval', ''], rows.map((r) => h`<tr><td><strong>${r.label}</strong><div class="case-sub">${r.model}</div></td><td>${r.role}<div class="case-sub">${r.note}</div></td>
-      <td>${r.approved ? h`<span class="pill pill-pass">Approved</span><div class="case-sub">${r.by}, ${dt(r.at)} UTC</div>` : h`<span class="pill pill-warn">Not approved</span>`}</td>
-      <td class="row-action">${r.approved ? h`<button type="button" class="btn-link-action" data-act="aiApprove" data-provider="${r.provider}" data-label="${r.label}" data-approved="false">Remove approval</button>` : h`<button type="button" class="btn-submit-green" data-act="aiApprove" data-provider="${r.provider}" data-label="${r.label}" data-approved="true">Approve</button>`}</td></tr>`), ['No AI provider', 'Documents are read by a person until the Aegis operator sets up a provider.'])}
-    ${s.last_error ? h`<p class="small text-warn ai-last-error">Last problem: ${s.last_error.message}</p>` : ''}`);
+  const approval = s.approved_by ? `Approved by ${s.approved_by} on ${dt(s.approved_at)} UTC.` : '';
+  const [title, text, tone, button] = !s.configured ? ['AI is not available yet', 'AI has not been set up for this workspace. Documents are read by a person.', 'is-pending', '']
+    : !s.approved ? ['AI is off', 'Approve AI to let Aegis read documents and answer coworker questions. Until then, documents are read by a person.', 'is-pending', h`<button type="button" class="btn-submit-green" data-act="aiApprove" data-approved="true">Approve AI</button>`]
+      : s.paused ? ['AI is paused', `Paused by ${s.paused_by} on ${dt(s.paused_at)} UTC. Nothing is sent to AI; documents are read by a person.`, 'is-pending', h`<button type="button" class="btn-submit-green" data-act="aiPause" data-paused="false">Resume AI</button>`]
+        : ['AI is on', `${approval} Documents go to AI only as your choices below allow, and every call is recorded below.`, 'is-approved', h`<button type="button" class="btn-cancel" data-act="aiPause" data-paused="true">Pause AI</button>`];
+  return h`<div class="plain-card template-approval ${tone}"><div class="between"><div><strong>${title}</strong><p class="muted small">${text}</p>
+    ${s.approved ? h`<button type="button" class="btn-link-action" data-act="aiApprove" data-approved="false">Remove approval</button>` : ''}
+    ${s.approved && s.last_error ? h`<p class="small text-warn ai-last-error">Last problem: ${s.last_error.message}</p>` : ''}</div>${button}</div></div>`;
 }
 function aiActivityPanel(o) {
   const s = o.summary, c = o.chain;
   const line = s.calls || s.held_back
-    ? `In the last ${s.days} days Aegis made ${plural(s.calls, 'AI call')}: ${s.answered} answered by the main provider, ${s.fallback} by the backup and ${s.failed} failed. ${plural(s.held_back, 'document or question was', 'documents or questions were')} held back.`
+    ? `In the last ${s.days} days Aegis made ${plural(s.calls, 'AI call')}: ${s.answered} answered, ${s.fallback} answered by the backup and ${s.failed} failed. ${plural(s.held_back, 'document or question was', 'documents or questions were')} held back.`
     : `No AI calls in the last ${s.days} days.`;
   const chips = [['', 'All'], ['answered', 'Answered'], ['fallback', 'Backup answered'], ['failed', 'Failed'], ['held_back', 'Held back']];
-  return card('AI activity', 'One entry each time Aegis sent something to an AI provider, or held it back. Documents, questions and answers are never stored here.', h`
+  return card('AI activity', 'One entry each time Aegis sent something to AI, or held it back. Documents, questions and answers are never stored here.', h`
     <p class="small ai-summary">${line}</p>
     <p class="small ai-chain"><span class="delivery tone-${c.ok ? 'pass' : 'fail'}"><i aria-hidden="true"></i>${c.ok ? `Record intact: all ${c.entries.toLocaleString('en-US')} entries are linked in order and unchanged.` : `The record was changed at entry ${c.broken_at_seq}.`}</span></p>
     <div class="audit-filters">
@@ -1345,11 +1335,10 @@ function aiLogList() {
     const who = r.subject_name || r.actor || '—';
     return h`<tr><td class="nowrap"><time datetime="${r.ts}">${dt(r.ts)}</time></td><td>${AI_PURPOSE[r.purpose] || words(r.purpose)}</td>
       <td><strong>${who}</strong><div class="case-sub">${r.about || ''}${r.subject_name && r.actor ? ` · by ${r.actor}` : ''}</div></td>
-      <td>${nothing ? h`<span class="muted">Nothing sent</span>` : h`${aiProviderLabels[r.provider] || r.provider}<div class="case-sub">${r.model || ''}</div>`}</td>
-      <td>${r.sent_kind ? h`${r.sent_kind}<div class="case-sub">${byteSize(r.sent_bytes)}</div>` : h`<span class="muted">—</span>`}</td>
+      <td>${r.sent_kind && !nothing ? h`${r.sent_kind}<div class="case-sub">${byteSize(r.sent_bytes)}</div>` : h`<span class="muted">Nothing sent</span>`}</td>
       <td><span class="pill ${tone}">${label}</span>${r.reason ? h`<div class="case-sub ai-reason">${r.reason.length > 140 ? `${r.reason.slice(0, 140)}…` : r.reason}</div>` : ''}</td></tr>`;
   });
-  return h`${table(['When (UTC)', 'Purpose', 'About', 'Sent to', 'What was sent', 'Result'], rows, ['No AI activity yet', 'Each AI call, or document held back, appears here.'])}
+  return h`${table(['When (UTC)', 'Purpose', 'About', 'What was sent', 'Result'], rows, ['No AI activity yet', 'Each AI call, or document held back, appears here.'])}
     ${aiLog.more ? h`<div class="load-more"><button type="button" class="btn-card-outline" data-act="aiMore">Load older entries</button></div>` : ''}`;
 }
 async function reloadAiLog() {
@@ -1387,7 +1376,7 @@ function templateEditor(k, pv, v) {
   </section>`;
 }
 function aiDocumentsPanel(p) {
-  return card('AI document reading', 'Choose which documents Aegis may send to the AI provider. Aegis decides before a file leaves the server; a document held back is read by a person.', h`
+  return card('AI document reading', 'Choose which documents Aegis may send to AI. Aegis decides before a file leaves the server; a document held back is read by a person.', h`
     <form data-form="aiDocuments" class="coworker-policy-form">
       <fieldset>
         <legend>Document types the AI may read</legend>
@@ -1903,18 +1892,18 @@ const ACT = {
   async aiPause(el) {
     const paused = el.dataset.paused === 'true';
     await api('/api/ai/pause', { paused });
-    toast(paused ? 'AI paused. Nothing is sent to any AI provider.' : 'AI resumed with the approved providers.', 'success');
+    toast(paused ? 'AI paused. Nothing is sent to AI.' : 'AI resumed.', 'success');
     refresh();
   },
   async aiApprove(el) {
     if (el.dataset.approved !== 'true') {
-      await api('/api/ai/approve', { provider: el.dataset.provider, approved: false });
-      toast(`${el.dataset.label} approval removed. Nothing is sent to it.`, 'success');
+      await api('/api/ai/approve', { approved: false });
+      toast('AI approval removed. Nothing is sent to AI.', 'success');
       return refresh();
     }
-    openModal(`Approve ${el.dataset.label}?`, `Aegis will send this workspace’s document images and text, and coworker questions, to ${el.dataset.label} when AI is needed. Document types you blocked below stay on the server.`,
-      h`<form class="stack" data-form="aiApprove" data-provider="${el.dataset.provider}">
-        <label class="template-confirm"><input type="checkbox" name="confirmed" required> <span>Our company agrees to share these documents and questions with ${el.dataset.label}.</span></label>
+    openModal('Approve AI?', 'Aegis will send this workspace’s document images and text, and coworker questions, to its AI service when AI is needed. Document types you block on this page stay on the server.',
+      h`<form class="stack" data-form="aiApprove">
+        <label class="template-confirm"><input type="checkbox" name="confirmed" required> <span>Our company agrees to let Aegis process these documents and questions with AI.</span></label>
         <div class="row"><button class="btn-cancel" type="button" data-act="closeModal">Cancel</button><button class="btn-submit-green">Approve</button></div>
       </form>`);
   },
@@ -2353,9 +2342,9 @@ const FORM = {
     refresh();
   },
   async aiApprove(d, f) {
-    if (!d.confirmed) throw new Error('Confirm that your company agrees to share documents with this provider.');
-    await api('/api/ai/approve', { provider: f.dataset.provider, approved: true });
-    closeModal(); toast('Provider approved.', 'success'); refresh();
+    if (!d.confirmed) throw new Error('Confirm that your company agrees to let Aegis use AI.');
+    await api('/api/ai/approve', { approved: true });
+    closeModal(); toast('AI approved.', 'success'); refresh();
   },
   async template(d, f) {
     await api(`/api/templates/${f.dataset.kind}`, { subject: d.subject, body: d.body });
@@ -3331,8 +3320,15 @@ function loadPreviewText() {
   for (const el of document.querySelectorAll('[data-preview-text]:not([data-loaded])')) {
     el.dataset.loaded = '1';
     const id = el.dataset.previewText;
-    if (!previewText.has(id)) previewText.set(id, api(`/api/evidence/${id}/preview`).then((d) => d.text || '', (err) => { previewText.delete(id); throw err; }));
-    previewText.get(id).then((text) => { el.textContent = text || 'No text was found in this document.'; }, (err) => { el.textContent = err.message; el.classList.add('is-error'); });
+    if (!previewText.has(id)) previewText.set(id, api(`/api/evidence/${id}/preview`).catch((err) => { previewText.delete(id); throw err; }));
+    previewText.get(id).then(({ text, pictures }) => {
+      el.textContent = text || (pictures ? 'This document has no text, only the pictures below.' : 'No text was found in this document.');
+      if (!pictures) return;
+      // Pictures inside a Word, Excel or PowerPoint file, often the scanned certificate itself.
+      const link = Object.assign(document.createElement('a'), { className: 'ev-preview', href: `/api/evidence/${encodeURIComponent(id)}/preview?pictures=1`, target: '_blank', rel: 'noopener', title: 'Open the pictures full size' });
+      link.append(Object.assign(document.createElement('img'), { src: link.href, alt: 'Pictures inside the document', loading: 'lazy' }));
+      el.after(link);
+    }, (err) => { el.textContent = err.message; el.classList.add('is-error'); });
   }
 }
 new MutationObserver(loadPreviewText).observe(document.documentElement, { childList: true, subtree: true });

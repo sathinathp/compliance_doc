@@ -144,6 +144,41 @@ test('photos and scans become upright pictures: sideways phone photos, TIFF faxe
   assert.equal(broken.kind, 'unsupported'); assert.match(broken.note, /could not be opened/);
 });
 
+test('every kind of file is read: pictures in Office files, Excel, PowerPoint, SVG, odd names; programs are refused', async () => {
+  const sharp = require('sharp');
+  const scan = await sharp({ create: { width: 400, height: 300, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 40 } } }).png().toBuffer();
+  const odt = await docread.read(zipOf([{ name: 'content.xml', data: Buffer.from('<office:document-content><text:p>BLS Provider card</text:p></office:document-content>') }, { name: 'Pictures/scan.png', data: scan }, { name: 'Pictures/icon.png', data: await sharp({ create: { width: 8, height: 8, channels: 3, background: '#000' } }).png().toBuffer() }]), '', 'card.odt');
+  assert.equal(odt.kind, 'word'); assert.match(odt.text, /BLS Provider card/);
+  assert.equal(odt.images.length, 1, 'the scan is kept, the tiny icon is not'); assert.equal(odt.images[0].mediaType, 'image/jpeg');
+
+  const xlsx = await docread.read(fixture('roster.xlsx'), '', 'roster.xlsx');
+  assert.equal(xlsx.kind, 'word'); assert.match(xlsx.text, /Ana Ruiz, RN/); assert.match(xlsx.text, /Hire Date/);
+  const pptx = await docread.read(zipOf([{ name: 'ppt/slides/slide2.xml', data: Buffer.from('<p:sld><a:p><a:r><a:t>Expires: 2027-06-30</a:t></a:r></a:p></p:sld>') }, { name: 'ppt/slides/slide1.xml', data: Buffer.from('<p:sld><a:p><a:r><a:t>Registered </a:t></a:r><a:r><a:t>Nurse License</a:t></a:r></a:p></p:sld>') }]), '', 'license.pptx');
+  assert.equal(pptx.kind, 'word'); assert.match(pptx.text, /^Registered Nurse License\n+Expires: 2027-06-30$/, 'slides in order, words joined');
+
+  const svg = await docread.read(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="#fff"/><text x="10" y="40">ACLS Provider</text></svg>'), 'image/svg+xml', 'card.svg');
+  assert.equal(svg.kind, 'image', 'a picture format the image library opens is read as a picture');
+  const renamed = await docread.read(Buffer.from('BLS Provider card\nName: Priya Sharma\nExpires: 2027-03-31'), 'application/octet-stream', 'card.dat');
+  assert.equal(renamed.kind, 'text'); assert.match(renamed.text, /Priya Sharma/);
+  const notPdf = await docread.read(Buffer.from('BLS Provider card for Priya Sharma, saved with the wrong name'), 'application/pdf', 'card.pdf');
+  assert.equal(notPdf.kind, 'text'); assert.match(notPdf.note, /is named \.pdf but is not a PDF/);
+
+  // A PDF locked with a password: nobody can read it without the password, so a person is told why.
+  const hex = (n) => `<${'ab'.repeat(n)}>`, objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>', `<< /Filter /Standard /V 1 /R 2 /O ${hex(32)} /U ${hex(32)} /P -4 >>`];
+  let pdf = '%PDF-1.4\n'; const at = [];
+  objs.forEach((o, i) => { at.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  pdf += `xref\n0 5\n0000000000 65535 f \n${at.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 5 /Root 1 0 R /Encrypt 4 0 R /ID [${hex(16)}${hex(16)}] >>\nstartxref\n${pdf.length}\n%%EOF`;
+  const locked = await docread.read(Buffer.from(pdf, 'latin1'), 'application/pdf', 'locked.pdf');
+  assert.equal(locked.kind, 'unsupported'); assert.match(locked.note, /locked with a password/);
+
+  const nothing = await docread.read(Buffer.alloc(300, 3), 'application/octet-stream', 'scan.xyz');
+  assert.equal(nothing.kind, 'unsupported'); assert.match(nothing.note, /a person needs to download it and check it/);
+  for (const [name, data] of [['setup.exe', Buffer.from('MZ program')], ['tool', Buffer.from([0x7f, 0x45, 0x4c, 0x46, 1, 2])], ['run.bat', Buffer.from('echo hi')]]) {
+    const r = await docread.read(data, '', name);
+    assert.equal(r.kind, 'unsupported', name); assert.equal(r.program, true, name);
+  }
+});
+
 test('Apple Pages files are read from the preview inside them', async () => {
   const withPdf = await docread.read(zipOf([{ name: 'Index/Document.iwa', data: Buffer.from('x') }, { name: 'QuickLook/Preview.pdf', data: fixture('license-table-browser.pdf') }]), '', 'license.pages');
   assert.equal(withPdf.kind, 'pdf'); assert.match(withPdf.note, /preview/); assertSarah(withPdf.text, 'pages');

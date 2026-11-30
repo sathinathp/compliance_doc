@@ -27,7 +27,7 @@ The AI reads documents and understands chat questions. It never decides complian
 - **Checks** every worker against the active compliance packs, every day and whenever something changes.
 - **Cases** open for each gap, with a due date, an owner, reminders and escalation.
 - **Requests** go to the worker by secure upload link, email or Slack, sent once and followed up.
-- **Evidence** is read from almost any file (PDF, Word, photos, scans, emails, zips); uncertain documents go to a person.
+- **Evidence** is read from any file (PDF, Word, Excel, PowerPoint, photos, scans, emails, zips); uncertain documents go to a person.
 - **Approvals** for decisions that need an owner, such as assignment readiness.
 - **Coworker chat** answers questions about checks, workers, credentials and cases, in the app or in Slack.
 - **Dashboards, reports and an audit history** for owners and auditors.
@@ -39,7 +39,7 @@ The AI reads documents and understands chat questions. It never decides complian
 | Runtime | Node.js 22.13 or newer. Built-in `http` server, no web framework. |
 | Database | PostgreSQL in production (`pg`, run in a worker thread so data access stays synchronous). SQLite (`node:sqlite`) for local development and the sandbox. |
 | Frontend | Plain JavaScript single-page app in `public/`. No build step; design tokens in CSS; Inter font. |
-| AI | Anthropic Claude (default `claude-haiku-4-5-20251001`), with DeepSeek (`deepseek-flash`) as automatic fallback. The adapter also supports OpenAI-compatible providers. |
+| AI | Anthropic Claude (default `claude-haiku-4-5-20251001`), with DeepSeek (`deepseek-flash`) as automatic fallback. Set on the server only; customers never see which provider or model is used. |
 | Document reading | `pdfjs-dist` (PDF text and page rendering), `mammoth` (.docx), `word-extractor` (.doc), `sharp` (photos, TIFF), `heic-convert` (iPhone HEIC), `@kenjiuno/msgreader` (Outlook .msg). RTF, OpenDocument, email and zip reading is built in. |
 | Messaging | Slack (Socket Mode or Events API). Email by SMTP (`nodemailer`) or Resend. Without either, messages stay in the in-app outbox. |
 | Document storage | Encrypted on disk with AES-256-GCM, under `AEGIS_DATA/documents`. |
@@ -167,20 +167,22 @@ docs/                 setup guides and the full workflow
 
 ## Evidence reading
 
-People send credentials in many formats, so Aegis reads almost any of them:
+People send credentials in every format, so Aegis reads all of them:
 
 | File | How it is read |
 |---|---|
-| PDF (typed, scanned or both), Word `.docx` and `.doc`, RTF, OpenDocument, web pages, text | The code takes out the text and reads the fields with fixed rules. The AI reads the document too (Claude gets the whole PDF). |
-| Photos and scans: JPEG, PNG, WebP, GIF, iPhone HEIC, TIFF | Turned into upright pictures and read by the AI. A person always confirms fields read from a picture. |
-| Apple Pages | Read from the preview Pages keeps inside the file. |
+| PDF (typed, scanned or both), Word `.docx` and `.doc`, RTF, OpenDocument, Excel `.xlsx`, PowerPoint `.pptx`, web pages, text | The code takes out the text and reads the fields with fixed rules. The AI reads the document too (Claude gets the whole PDF; otherwise up to 10 pages as pictures). Pictures inside Word, OpenDocument, Excel and PowerPoint files, often the scanned certificate itself, go to the AI as well. |
+| Photos and scans: JPEG, PNG, WebP, GIF, iPhone HEIC, TIFF, BMP, SVG and other picture formats | Turned into upright pictures and read by the AI. A person always confirms fields read from a picture. |
+| Apple Pages | Read from the preview, or the pictures, Pages keeps inside the file. |
 | Zip folders and emails (`.eml`, Outlook `.msg`) | Opened. Each document inside becomes its own piece of evidence; logos, invites and clutter are left out. |
+| Anything else (a locked PDF, a damaged file, an unusual format) | Tried as a picture and as text. If nothing works, the file is still kept and goes to a person, who is told to download it and check it. Only programs (`.exe` and similar) are refused. |
 
 Aegis never fills a field with a guess and never accepts a document with a gap. A document goes to a person, with the reason shown, when:
 
 - a required field is missing or uncertain
 - the text rules and the AI disagree, or the AI gives a value that is not in the document
-- the fields come from a photo or a scanned page
+- the fields come from a photo, a scanned page or a picture inside the document
+- Aegis or the AI could not open the file
 - a date can be read two ways (`03/04/2028`), or the document had already expired
 - the name only partly fits the worker ("Alex" for Alex Patel); a person can accept it after checking
 
@@ -199,17 +201,17 @@ DEEPSEEK_API_KEY=...
 
 Aegis asks the main provider first. If it fails (an outage, a rejected key, no credit, a timeout or an unusable answer), the fallback answers instead. The switch shows on the health page and in the audit log, so a broken main key does not stay hidden. If both fail, documents go to a person and the chat answers from records only. `AEGIS_LLM_MODEL` and `AEGIS_LLM_FALLBACK_MODEL` choose other models.
 
-A server setting alone never sends a company's data anywhere. Each workspace's administrator approves every provider by name on the **AI and data** page (Organization → AI and data): the main provider and the backup alike. Until the main provider is approved, AI is off for that workspace and documents are read by a person; the backup is used only once it is approved too. If the server switches to another provider, it needs a new approval. The administrator can also pause all AI for the workspace. Approvals, removals and pauses are in the audit log.
+The AI is set on the server only. Customers never see which companies, models or keys run it: not on any page, and not in API responses, the CSV export, the audit history or error messages. When a provider fails, the workspace sees plain words ("The AI service did not answer.") and the details go to the server log as `[ai]` lines.
 
-The same page holds the **AI call log** (`server/ai-log.js`): one entry each time Aegis sends something to an AI provider, or holds it back (a blocked document type, AI paused, the daily chat limit). Each entry says when, why, whose record, which provider and model, what kind and how much was sent, and the result. The document, its text, the question and the answer are never stored in it. Entries are linked in a chain like the audit history, so a changed entry shows, and the log exports to CSV for auditors.
+A server setting alone never sends a company's data anywhere. Each workspace's administrator approves AI once on the **AI and data** page (Organization → AI and data); that approval covers the main provider and the backup. Until then, AI is off for that workspace and documents are read by a person. The administrator can also pause all AI for the workspace. Approvals, removals and pauses are in the audit log.
+
+The same page holds the **AI call log** (`server/ai-log.js`): one entry each time Aegis sends something to an AI provider, or holds it back (a blocked document type, AI paused, the daily chat limit). Each entry says when, why, whose record, what kind and how much was sent, and the result. Which provider and model answered is stored too, for the operator, but never shown to the workspace. The document, its text, the question and the answer are never stored in it. Entries are linked in a chain like the audit history, so a changed entry shows, and the log exports to CSV for auditors.
 
 Messages to workers and owners are never written by AI. They come from the company's message templates (Organization → Message templates, `server/templates.js`): request, reminder, final reminder, escalation (to the case owner only), resubmit and accepted. Aegis ships defaults; an administrator edits them with checked placeholders, previews each as the real email, and approves the set. Automatic requests cannot be turned on until a set is approved, and a later edit is only used once it is approved too. Approvals and edits are in the audit log.
 
 When a worker needs several documents at the same moment (a new hire, or reminders due on the same day), Aegis sends one combined email that lists them all and links to the worker's personal checklist page (`/checklist/<link>`, `server/checklist.js`), where each document is uploaded and its status shown. Every document still has its own case, checks and audit entries. Final reminders, restricted (immigration) cases, requests that need approval first and follow-ups confirmed in chat always go on their own. Until a company approves the combined wording, separate emails go out instead. Messages saying a document was accepted wait a few minutes (`AEGIS_ACCEPTED_WAIT_MINUTES`, default 5), so documents a worker sends in one sitting are confirmed in one email.
 
-Each workspace also chooses which document types may be sent to AI (AI and data → AI document reading, `server/ai-policy.js`). Aegis decides before a file leaves the server, from the requirement it was uploaded for and the document words in its own text. I-9 records, work authorization documents and W-4s start blocked because they carry ID numbers, and so do documents Aegis cannot identify without AI (for example a photo uploaded without a requirement). A held-back document is read by a person, and every change is in the audit log.
-
-The adapter (`server/llm.js`) also supports OpenAI, Google Gemini, OpenRouter, Groq, Mistral AI and approved OpenAI-compatible endpoints (`AEGIS_LLM_CUSTOM_ENDPOINTS`), through the administrator `/api/ai` endpoints.
+Each workspace also chooses which document types may be sent to AI (AI and data → AI document reading, `server/ai-policy.js`). Aegis decides before a file leaves the server, from the requirement it was uploaded for and the document words in its own text. I-9 records, work authorization documents and W-4s start blocked because they carry ID numbers. Documents Aegis cannot identify without AI (for example a photo uploaded without a requirement) go to the AI by default, so it can say what they are; a workspace can hold them back instead. A held-back document is read by a person, and every change is in the audit log.
 
 The coworker chat answers recognised questions straight from the records. For other questions the AI interprets the message, using up to three recent questions and the current topic; Aegis still applies permissions and produces the answer. In **Settings → Coworker policy**, administrators can turn features off, set chat retention and set a daily limit on AI requests (usage resets at midnight UTC).
 

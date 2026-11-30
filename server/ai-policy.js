@@ -4,8 +4,9 @@
 // Aegis decides before anything is sent, using only what it can tell without AI: the requirement
 // the file was uploaded for, and the document words in the file's own text. If the file could be a
 // blocked type, the AI never sees it and a person confirms the fields. A file Aegis cannot identify
-// this way (a photo uploaded without choosing a requirement) is "unidentified"; it is held back too
-// unless the workspace allows it, because it could be anything, including a passport or an I-9.
+// this way (a photo uploaded without choosing a requirement) is "unidentified". The AI reads it by
+// default, because identifying documents is its job; a workspace can hold such files back instead,
+// since one could be anything, including a passport or an I-9.
 const db = require('./lib/db'), { clock } = require('./lib/util'), P = require('./platform');
 
 // Immigration records and tax forms carry ID numbers (SSN, A-number, passport), so they start blocked.
@@ -15,7 +16,7 @@ const key = (t) => `aidocs:${t}`;
 function get(t) {
   const r = db.get('SELECT v FROM meta WHERE k=?', key(t));
   try { if (r) return JSON.parse(r.v); } catch {}
-  return { blocked: [...DEFAULT_BLOCKED], unidentified: false, updated_by: null, updated_at: null };
+  return { blocked: [...DEFAULT_BLOCKED], unidentified: true, updated_by: null, updated_at: null };
 }
 
 function save(t, user, input, types) {

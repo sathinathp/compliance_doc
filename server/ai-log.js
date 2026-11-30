@@ -4,7 +4,8 @@
 // It records when, why, whose record it was about, which provider and model, what kind and how much
 // was sent, and the result. It never stores the document, its text, the question or the answer, so it
 // is safe to keep and to show an auditor. Entries are linked in a chain like the audit history, so a
-// changed or deleted entry shows.
+// changed or deleted entry shows. Provider and model stay on the server for the operator; a workspace
+// never sees them.
 const db = require('./lib/db'), { clock, id, sha256 } = require('./lib/util');
 
 const PURPOSES = { document: 'Document reading', chat: 'Coworker question', connection_test: 'Connection test' };
@@ -57,11 +58,9 @@ function verify(t) {
 
 function summary(t, days = 30) {
   const since = new Date(clock.now().getTime() - days * 864e5).toISOString();
-  const rows = db.all('SELECT outcome, provider, COUNT(*) AS n FROM ai_calls WHERE tenant_id=? AND ts>=? GROUP BY outcome, provider', t, since);
+  const rows = db.all('SELECT outcome, COUNT(*) AS n FROM ai_calls WHERE tenant_id=? AND ts>=? GROUP BY outcome', t, since);
   const count = (o) => rows.filter((r) => o.includes(r.outcome)).reduce((s, r) => s + Number(r.n), 0);
-  const providers = {};
-  for (const r of rows) if (r.provider && ['answered', 'fallback', 'failed'].includes(r.outcome)) providers[r.provider] = (providers[r.provider] || 0) + Number(r.n);
-  return { days, calls: count(['answered', 'fallback', 'failed']), answered: count(['answered']), fallback: count(['fallback']), failed: count(['failed']), held_back: count(['withheld', 'limited', 'not_sent']), providers };
+  return { days, calls: count(['answered', 'fallback', 'failed']), answered: count(['answered']), fallback: count(['fallback']), failed: count(['failed']), held_back: count(['withheld', 'limited', 'not_sent']) };
 }
 
 function filters(t, q) {
@@ -85,7 +84,7 @@ function search(t, q) {
   if (before) { where.push('seq < ?'); args.push(before); }
   const limit = Math.min(Math.max(Number(q.get('limit')) || 50, 1), 200);
   const rows = db.all(`SELECT * FROM ai_calls WHERE ${where.join(' AND ')} ORDER BY seq DESC LIMIT ?`, ...args, limit + 1);
-  return { rows: rows.slice(0, limit).map(({ attempts_json, prev_hash, hash, ...r }) => ({ ...r, attempts: JSON.parse(attempts_json || '[]') })), has_more: rows.length > limit, total };
+  return { rows: rows.slice(0, limit).map(({ attempts_json, prev_hash, hash, provider, model, ...r }) => r), has_more: rows.length > limit, total };
 }
 
 // Every entry, for an auditor. A cell that starts with = + - or @ is prefixed so a spreadsheet does not run it.
@@ -95,9 +94,9 @@ const cell = (v) => {
   return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 function csv(t) {
-  const head = ['Entry', 'Time (UTC)', 'Purpose', 'Worker or record', 'About', 'Asked by', 'Provider', 'Model', 'Backup used', 'Result', 'Reason', 'What was sent', 'Bytes sent', 'Milliseconds', 'Input tokens', 'Output tokens', 'Fingerprint'];
+  const head = ['Entry', 'Time (UTC)', 'Purpose', 'Worker or record', 'About', 'Asked by', 'Backup used', 'Result', 'Reason', 'What was sent', 'Bytes sent', 'Milliseconds', 'Input tokens', 'Output tokens', 'Fingerprint'];
   const lines = db.all('SELECT * FROM ai_calls WHERE tenant_id=? ORDER BY seq', t).map((r) => [
-    r.seq, r.ts, PURPOSES[r.purpose] || r.purpose, r.subject_name, r.about, r.actor, r.provider, r.model, r.fallback ? 'Yes' : 'No',
+    r.seq, r.ts, PURPOSES[r.purpose] || r.purpose, r.subject_name, r.about, r.actor, r.fallback ? 'Yes' : 'No',
     OUTCOMES[r.outcome] || r.outcome, r.reason, r.sent_kind, r.sent_bytes, r.duration_ms, r.input_tokens, r.output_tokens, r.hash,
   ].map(cell).join(','));
   return [head.join(','), ...lines].join('\r\n') + '\r\n';
