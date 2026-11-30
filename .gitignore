@@ -7,3 +7,7 @@ node_modules/
 Thumbs.db
 
 .claude
+
+# AI assistant rules (kept local only)
+AGENTS.md
+CLAUDE.md
