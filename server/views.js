@@ -6,21 +6,39 @@ const { canSeeRestricted } = P;
 const llm = require('./llm'), Ev = require('./evidence'), docread = require('./lib/docread');
 const isoDay = 864e5;
 
+let _reqCache = null;
+function withReqCache(fn) {
+  if (_reqCache) return fn();
+  _reqCache = new Map();
+  try { return fn(); } finally { _reqCache = null; }
+}
+const cached = (key, fn) => {
+  if (!_reqCache) return fn();
+  if (_reqCache.has(key)) return _reqCache.get(key);
+  const v = fn();
+  _reqCache.set(key, v);
+  return v;
+};
+
 function controlMap(t) {
-  const m = {};
-  for (const c of R.effectiveControls(t)) m[c.key] = c;
-  return m;
+  return cached(`cm:${t}`, () => {
+    const m = {};
+    for (const c of R.effectiveControls(t)) m[c.key] = c;
+    return m;
+  });
 }
 function allChecks(t) {
-  const cm = controlMap(t);
-  const fac = {};
-  for (const r of db.all(`SELECT a.worker_id, f.name FROM assignments a JOIN facilities f ON f.id=a.facility_id WHERE a.tenant_id=? AND a.status='active'`, t)) fac[r.worker_id] = r.name;
-  const names = {};
-  for (const r of db.all('SELECT id,name,status FROM workers WHERE tenant_id=?', t)) names[r.id] = r.name;
-  for (const r of db.all('SELECT id,name FROM entities WHERE tenant_id=?', t)) names[r.id] = r.name;
-  return db.all('SELECT * FROM evaluations WHERE tenant_id=? AND is_current=1', t).filter((e) => cm[e.control_key]).map((e) => ({
-    id: e.id, subject_type: e.subject_type, subject_id: e.subject_id, subject_name: names[e.subject_id] || e.subject_id, facility: e.subject_type === 'worker' ? fac[e.subject_id] || 'No location assigned' : 'Company level', pack_key: e.pack_key, pack_name: cm[e.control_key].pack_name, team: cm[e.control_key].team, restricted: cm[e.control_key].restricted, control_key: e.control_key, control_name: cm[e.control_key].name, requirement_type: cm[e.control_key].requirement_type, control_version: e.control_version, status: e.status, code: e.code, reason: e.reason, evidence_ids: j(e.evidence_ids_json, []), action_needed: !!e.action_needed, evaluated_at: e.evaluated_at,
-  }));
+  return cached(`allChecks:${t}`, () => {
+    const cm = controlMap(t);
+    const fac = {};
+    for (const r of db.all(`SELECT a.worker_id, f.name FROM assignments a JOIN facilities f ON f.id=a.facility_id WHERE a.tenant_id=? AND a.status='active'`, t)) fac[r.worker_id] = r.name;
+    const names = {};
+    for (const r of db.all('SELECT id,name,status FROM workers WHERE tenant_id=?', t)) names[r.id] = r.name;
+    for (const r of db.all('SELECT id,name FROM entities WHERE tenant_id=?', t)) names[r.id] = r.name;
+    return db.all('SELECT * FROM evaluations WHERE tenant_id=? AND is_current=1', t).filter((e) => cm[e.control_key]).map((e) => ({
+      id: e.id, subject_type: e.subject_type, subject_id: e.subject_id, subject_name: names[e.subject_id] || e.subject_id, facility: e.subject_type === 'worker' ? fac[e.subject_id] || 'No location assigned' : 'Company level', pack_key: e.pack_key, pack_name: cm[e.control_key].pack_name, team: cm[e.control_key].team, restricted: cm[e.control_key].restricted, control_key: e.control_key, control_name: cm[e.control_key].name, requirement_type: cm[e.control_key].requirement_type, control_version: e.control_version, status: e.status, code: e.code, reason: e.reason, evidence_ids: j(e.evidence_ids_json, []), action_needed: !!e.action_needed, evaluated_at: e.evaluated_at,
+    }));
+  });
 }
 function checks(t, user, f = {}) {
   let rows = allChecks(t).filter((c) => !c.restricted || canSeeRestricted(user));
@@ -35,11 +53,18 @@ function tally(rows) {
   return o;
 }
 function packRows(t) {
-  const all = allChecks(t), tps = db.all('SELECT * FROM tenant_packs WHERE tenant_id=?', t), users = {};
-  for (const u of db.all('SELECT id,name FROM users WHERE tenant_id=?', t)) users[u.id] = u.name;
-  return R.allPacks().map((p) => {
-    const tp = tps.find((x) => x.pack_key === p.key), rows = all.filter((c) => c.pack_key === p.key), a = tally(rows);
-    return { key: p.key, name: p.name, icon: p.icon, description: p.description, version: tp?.version || p.version, latest_version: p.version, pilot: !!p.pilot, team: p.team, owner_role: p.owner_role, status: tp?.status || 'inactive', mode: tp?.mode || null, owner: users[tp?.owner_user_id] || null, owner_user_id: tp?.owner_user_id || null, reviewed_by: tp?.reviewed_by || null, activated_at: tp?.activated_at || null, ...a, open_cases: db.get(`SELECT COUNT(*) n FROM cases WHERE tenant_id=? AND pack_key=? AND ${E.OPEN}`, t, p.key).n, unvalidated: db.get(`SELECT COUNT(*) n FROM cases WHERE tenant_id=? AND pack_key=? AND ${E.OPEN} AND finding_verdict IS NULL`, t, p.key).n, controls: p.controls.map((c) => ({ key: c.key, name: c.name, requirement_type: c.requirement_type, source: c.source, type: c.type, schedule: c.remediation })), review_note: p.review_note, validation: p.validation };
+  return cached(`packRows:${t}`, () => {
+    const all = allChecks(t), tps = db.all('SELECT * FROM tenant_packs WHERE tenant_id=?', t), users = {};
+    for (const u of db.all('SELECT id,name FROM users WHERE tenant_id=?', t)) users[u.id] = u.name;
+    const openCases = {}, unvalidatedCases = {};
+    for (const r of db.all(`SELECT pack_key, COUNT(*) n, SUM(CASE WHEN finding_verdict IS NULL THEN 1 ELSE 0 END) u FROM cases WHERE tenant_id=? AND ${E.OPEN} GROUP BY pack_key`, t)) {
+      openCases[r.pack_key] = Number(r.n);
+      unvalidatedCases[r.pack_key] = Number(r.u || 0);
+    }
+    return R.allPacks().map((p) => {
+      const tp = tps.find((x) => x.pack_key === p.key), rows = all.filter((c) => c.pack_key === p.key), a = tally(rows);
+      return { key: p.key, name: p.name, icon: p.icon, description: p.description, version: tp?.version || p.version, latest_version: p.version, pilot: !!p.pilot, team: p.team, owner_role: p.owner_role, status: tp?.status || 'inactive', mode: tp?.mode || null, owner: users[tp?.owner_user_id] || null, owner_user_id: tp?.owner_user_id || null, reviewed_by: tp?.reviewed_by || null, activated_at: tp?.activated_at || null, ...a, open_cases: openCases[p.key] || 0, unvalidated: unvalidatedCases[p.key] || 0, controls: p.controls.map((c) => ({ key: c.key, name: c.name, requirement_type: c.requirement_type, source: c.source, type: c.type, schedule: c.remediation })), review_note: p.review_note, validation: p.validation };
+    });
   });
 }
 function coverage(t) {
@@ -66,13 +91,15 @@ function caseDetail(t, user, cid) {
 }
 const ROLL = (rows) => !rows.length ? 'not_applicable' : rows.some((r) => r.status === 'fail') ? 'fail' : rows.some((r) => r.status === 'unknown') ? 'unknown' : rows.every((r) => r.status === 'not_applicable') ? 'not_applicable' : 'pass';
 function listWorkers(t, user) {
-  const all = checks(t, user), facs = {};
-  for (const r of db.all(`SELECT a.worker_id, f.name, f.state FROM assignments a JOIN facilities f ON f.id=a.facility_id WHERE a.tenant_id=? AND a.status='active'`, t)) facs[r.worker_id] = r;
-  return db.all('SELECT * FROM workers WHERE tenant_id=? ORDER BY name', t).map((w) => {
-    const mine = all.filter((c) => c.subject_type === 'worker' && c.subject_id === w.id), packs = {};
-    for (const k of ['onboarding', 'healthcare', 'immigration', 'payroll']) packs[k] = (k === 'immigration' && !canSeeRestricted(user)) ? 'restricted' : ROLL(mine.filter((c) => c.pack_key === k));
-    const applicable = mine.filter((c) => c.status !== 'not_applicable');
-    return { id: w.id, name: w.name, email: w.email, role: w.role, category: w.category, dept: w.dept, status: w.status, hire_date: w.hire_date, source: w.source, readiness: w.readiness, facility: facs[w.id]?.name || null, state: facs[w.id]?.state || null, packs, checks: tally(mine), overall: !applicable.length ? 'not_assessed' : ROLL(applicable) };
+  return cached(`listWorkers:${t}:${user.id}:${user.role}`, () => {
+    const all = checks(t, user), facs = {};
+    for (const r of db.all(`SELECT a.worker_id, f.name, f.state FROM assignments a JOIN facilities f ON f.id=a.facility_id WHERE a.tenant_id=? AND a.status='active'`, t)) facs[r.worker_id] = r;
+    return db.all('SELECT * FROM workers WHERE tenant_id=? ORDER BY name', t).map((w) => {
+      const mine = all.filter((c) => c.subject_type === 'worker' && c.subject_id === w.id), packs = {};
+      for (const k of ['onboarding', 'healthcare', 'immigration', 'payroll']) packs[k] = (k === 'immigration' && !canSeeRestricted(user)) ? 'restricted' : ROLL(mine.filter((c) => c.pack_key === k));
+      const applicable = mine.filter((c) => c.status !== 'not_applicable');
+      return { id: w.id, name: w.name, email: w.email, role: w.role, category: w.category, dept: w.dept, status: w.status, hire_date: w.hire_date, source: w.source, readiness: w.readiness, facility: facs[w.id]?.name || null, state: facs[w.id]?.state || null, packs, checks: tally(mine), overall: !applicable.length ? 'not_assessed' : ROLL(applicable) };
+    });
   });
 }
 function workerDetail(t, user, wid) {
@@ -112,20 +139,22 @@ function listEvidence(t, user, { acceptedFrom, acceptedThrough } = {}) {
     copies: j(e.copies_json, []).map((c) => ({ filename: c.filename, at: c.at, by: c.by })), requirement_note: Ev.requirementNote(t, e, memo), move_to: Ev.moveTarget(t, e, memo) }));
 }
 function listApprovals(t, user, status = 'pending') {
-  return db.all('SELECT * FROM approvals WHERE tenant_id=? AND status=? ORDER BY created_at DESC', t, status).filter((a) => (a.pack_key ? P.canPack(user, a.pack_key) : P.isAdmin(user)));
+  return cached(`approvals:${t}:${user.id}:${user.role}:${status}`, () => db.all('SELECT * FROM approvals WHERE tenant_id=? AND status=? ORDER BY created_at DESC', t, status).filter((a) => (a.pack_key ? P.canPack(user, a.pack_key) : P.isAdmin(user))));
 }
 function overview(t, user) {
-  const cov = coverage(t), open = listCases(t, user), m = metrics(t);
-  const workers = listWorkers(t, user);
-  const feed = P.isAdmin(user) ? db.all("SELECT seq,ts,type,subject,action,actor FROM audit_log WHERE tenant_id=? AND type NOT IN ('CHECK_RESULT','CASE_STATE','EVIDENCE_VIEWED') ORDER BY seq DESC LIMIT 8", t) : [];
-  // "Expiring" is counted exactly as the Expiring soon dashboard it links to: same window, same role limits.
-  const exp = dashboardData(t, user, BUILT_IN.find((d) => d.id === 'builtin-expiring').definition), expiring = exp.total;
-  const ready = dashboardData(t, user, BUILT_IN.find((d) => d.id === 'builtin-readiness').definition);
-  return { coverage: cov, packs: packRows(t).filter((p) => p.status === 'active'), urgent: open.slice(0, 6), feed,
-    readiness: readinessSummary(t, user, ready), unknown_reasons: unknownReasons(t), trend: coverageTrend(t),
-    fail_people: new Set(allChecks(t).filter((c) => c.status === 'fail').map((c) => `${c.subject_type}:${c.subject_id}`)).size,
-    expiring_detail: expiringSummary(exp), attention: attentionDetail(t, user, open),
-    kpi: { open_cases: open.length, expiring, missing_onboarding: open.filter((c) => c.pack_key === 'onboarding').length, specialist: open.filter((c) => ['immigration', 'payroll'].includes(c.pack_key)).length, workers: workers.filter((w) => w.status === 'active').length, clinical: workers.filter((w) => w.category === 'clinical' && w.status === 'active').length, corporate: workers.filter((w) => w.category !== 'clinical' && w.status === 'active').length, with_gaps: workers.filter((w) => ['fail', 'unknown'].includes(w.overall)).length, pending_approvals: listApprovals(t, user).length, ...m } };
+  return withReqCache(() => {
+    const cov = coverage(t), open = listCases(t, user), m = metrics(t);
+    const workers = listWorkers(t, user);
+    const feed = P.isAdmin(user) ? db.all("SELECT seq,ts,type,subject,action,actor FROM audit_log WHERE tenant_id=? AND type NOT IN ('CHECK_RESULT','CASE_STATE','EVIDENCE_VIEWED') ORDER BY seq DESC LIMIT 8", t) : [];
+    // "Expiring" is counted exactly as the Expiring soon dashboard it links to: same window, same role limits.
+    const exp = dashboardData(t, user, BUILT_IN.find((d) => d.id === 'builtin-expiring').definition), expiring = exp.total;
+    const ready = dashboardData(t, user, BUILT_IN.find((d) => d.id === 'builtin-readiness').definition);
+    return { coverage: cov, packs: packRows(t).filter((p) => p.status === 'active'), urgent: open.slice(0, 6), feed,
+      readiness: readinessSummary(t, user, ready), unknown_reasons: unknownReasons(t), trend: coverageTrend(t),
+      fail_people: new Set(allChecks(t).filter((c) => c.status === 'fail').map((c) => `${c.subject_type}:${c.subject_id}`)).size,
+      expiring_detail: expiringSummary(exp), attention: attentionDetail(t, user, open),
+      kpi: { open_cases: open.length, expiring, missing_onboarding: open.filter((c) => c.pack_key === 'onboarding').length, specialist: open.filter((c) => ['immigration', 'payroll'].includes(c.pack_key)).length, workers: workers.filter((w) => w.status === 'active').length, clinical: workers.filter((w) => w.category === 'clinical' && w.status === 'active').length, corporate: workers.filter((w) => w.category !== 'clinical' && w.status === 'active').length, with_gaps: workers.filter((w) => ['fail', 'unknown'].includes(w.overall)).length, pending_approvals: listApprovals(t, user).length, ...m } };
+  });
 }
 // ---- Overview details. Each part is counted the same way as the page or dashboard it links to.
 // Readiness: the Readiness dashboard's groups, plus the waiting people closest to being cleared
@@ -281,29 +310,32 @@ function digestInfo(t) {
   return { channel: j(tn.channel_json, {}).channel || '#compliance-alerts', preview: digestText(t), last };
 }
 function setupState(t) {
-  const tn = db.get('SELECT * FROM tenants WHERE id=?', t), s = j(tn.setup_json, {}), ws = db.all("SELECT * FROM workers WHERE tenant_id=? AND status='active'", t);
-  const noLoc = ws.filter((w) => !E.currentFacility(t, w.id)), facs = db.all('SELECT * FROM facilities WHERE tenant_id=? ORDER BY name', t), ents = db.all('SELECT * FROM entities WHERE tenant_id=? ORDER BY name', t);
-  const clinical = ws.filter((w) => w.category === 'clinical').length;
-  // Each gap names the setup step that fixes it and, where it is about people, who they are, so the
-  // page can say who and offer the fix. "gaps" keeps the plain sentences for older callers.
-  const gapItems = [], n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-  const people = (list) => list.map((w) => ({ id: w.id, name: w.name }));
-  const who = (list, one, many) => (list.length === 1 ? `${list[0].name} ${one}` : `${list.length} workers ${many}`);
-  // A worker without a location is fixed on the worker's record, not in the locations table.
-  if (noLoc.length) gapItems.push({ step: 'records', kind: 'no_location', text: `${who(noLoc, 'is', 'are')} not assigned to a work location, so location requirements cannot be checked.`, workers: people(noLoc) });
-  const noEmail = ws.filter((w) => !w.email);
-  if (noEmail.length) gapItems.push({ step: 'records', kind: 'no_email', text: `${who(noEmail, 'has', 'have')} no email address, so document requests cannot reach them.`, workers: people(noEmail) });
-  const unf = facs.filter((f) => !f.requirements_confirmed);
-  if (unf.length) gapItems.push({ step: 'context', kind: 'unconfirmed_location', text: `Requirements are not confirmed for ${unf.length <= 3 ? unf.map((f) => f.name).join(', ') : n(unf.length, 'location', 'locations')}. Use Edit on ${unf.length === 1 ? 'that row' : 'those rows'} to confirm them.` });
-  if (!ents.length) gapItems.push({ step: 'context', kind: 'no_entity', text: 'No employing entity on record. Add it to your workers in the HR system or spreadsheet.' });
-  if (ws.length) gapItems.push({ step: 'packs', text: 'Payroll filing evidence is not in HR records and must be uploaded.' });
-  const gaps = gapItems.map((g) => g.text);
-  // Where the records come from: connected systems, and workers by source.
-  const bySource = {};
-  for (const w of ws) bySource[w.source || 'manual'] = (bySource[w.source || 'manual'] || 0) + 1;
-  const source = { connectors: db.all('SELECT id, name, type, status, last_sync_at, last_error, records FROM connectors WHERE tenant_id=? ORDER BY name', t), workers_by_source: bySource };
-  const packs = packRows(t);
-  return { tenant: tn.name, kind: tn.kind, summary: { workers: ws.length, clinical, facilities: facs.length, entities: ents.length }, gaps, gap_items: gapItems, source, facilities: facs.map((f) => ({ ...f, requirements: j(f.requirements_json, []) })), entities: ents, steps: { connect: ws.length > 0, context: !!s.context_confirmed, packs: packs.some((p) => p.status === 'active'), channel: !!s.channel_confirmed, assessed: !!tn.first_assessment_at }, recommended: packs.map((p) => ({ key: p.key, name: p.name, icon: p.icon, description: p.description, mode: p.mode, recommended: p.key === 'healthcare' ? clinical > 0 : ws.length > 0, status: p.status, owner_role: p.owner_role, owner_user_id: p.owner_user_id, controls: p.controls, review_note: p.review_note, version: p.latest_version, validation: p.validation })), channel: j(tn.channel_json, {}), slack_ready: require('./slack').configured(t), coverage: coverage(t), users: db.all('SELECT id,name,role FROM users WHERE tenant_id=?', t) };
+  return withReqCache(() => {
+    const tn = db.get('SELECT * FROM tenants WHERE id=?', t), s = j(tn.setup_json, {}), ws = db.all("SELECT * FROM workers WHERE tenant_id=? AND status='active'", t);
+    const hasLoc = new Set(db.all("SELECT DISTINCT worker_id FROM assignments WHERE tenant_id=? AND status='active'", t).map((r) => r.worker_id));
+    const noLoc = ws.filter((w) => !hasLoc.has(w.id)), facs = db.all('SELECT * FROM facilities WHERE tenant_id=? ORDER BY name', t), ents = db.all('SELECT * FROM entities WHERE tenant_id=? ORDER BY name', t);
+    const clinical = ws.filter((w) => w.category === 'clinical').length;
+    // Each gap names the setup step that fixes it and, where it is about people, who they are, so the
+    // page can say who and offer the fix. "gaps" keeps the plain sentences for older callers.
+    const gapItems = [], n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+    const people = (list) => list.map((w) => ({ id: w.id, name: w.name }));
+    const who = (list, one, many) => (list.length === 1 ? `${list[0].name} ${one}` : `${list.length} workers ${many}`);
+    // A worker without a location is fixed on the worker's record, not in the locations table.
+    if (noLoc.length) gapItems.push({ step: 'records', kind: 'no_location', text: `${who(noLoc, 'is', 'are')} not assigned to a work location, so location requirements cannot be checked.`, workers: people(noLoc) });
+    const noEmail = ws.filter((w) => !w.email);
+    if (noEmail.length) gapItems.push({ step: 'records', kind: 'no_email', text: `${who(noEmail, 'has', 'have')} no email address, so document requests cannot reach them.`, workers: people(noEmail) });
+    const unf = facs.filter((f) => !f.requirements_confirmed);
+    if (unf.length) gapItems.push({ step: 'context', kind: 'unconfirmed_location', text: `Requirements are not confirmed for ${unf.length <= 3 ? unf.map((f) => f.name).join(', ') : n(unf.length, 'location', 'locations')}. Use Edit on ${unf.length === 1 ? 'that row' : 'those rows'} to confirm them.` });
+    if (!ents.length) gapItems.push({ step: 'context', kind: 'no_entity', text: 'No employing entity on record. Add it to your workers in the HR system or spreadsheet.' });
+    if (ws.length) gapItems.push({ step: 'packs', text: 'Payroll filing evidence is not in HR records and must be uploaded.' });
+    const gaps = gapItems.map((g) => g.text);
+    // Where the records come from: connected systems, and workers by source.
+    const bySource = {};
+    for (const w of ws) bySource[w.source || 'manual'] = (bySource[w.source || 'manual'] || 0) + 1;
+    const source = { connectors: db.all('SELECT id, name, type, status, last_sync_at, last_error, records FROM connectors WHERE tenant_id=? ORDER BY name', t), workers_by_source: bySource };
+    const packs = packRows(t);
+    return { tenant: tn.name, kind: tn.kind, summary: { workers: ws.length, clinical, facilities: facs.length, entities: ents.length }, gaps, gap_items: gapItems, source, facilities: facs.map((f) => ({ ...f, requirements: j(f.requirements_json, []) })), entities: ents, steps: { connect: ws.length > 0, context: !!s.context_confirmed, packs: packs.some((p) => p.status === 'active'), channel: !!s.channel_confirmed, assessed: !!tn.first_assessment_at }, recommended: packs.map((p) => ({ key: p.key, name: p.name, icon: p.icon, description: p.description, mode: p.mode, recommended: p.key === 'healthcare' ? clinical > 0 : ws.length > 0, status: p.status, owner_role: p.owner_role, owner_user_id: p.owner_user_id, controls: p.controls, review_note: p.review_note, version: p.latest_version, validation: p.validation })), channel: j(tn.channel_json, {}), slack_ready: require('./slack').configured(t), coverage: coverage(t), users: db.all('SELECT id,name,role FROM users WHERE tenant_id=?', t) };
+  });
 }
 function digestText(t) {
   const c = coverage(t), open = db.all(`SELECT * FROM cases WHERE tenant_id=? AND ${E.OPEN}`, t), pend = db.get("SELECT COUNT(*) n FROM approvals WHERE tenant_id=? AND status='pending'", t).n;
@@ -312,4 +344,4 @@ function digestText(t) {
 function health(t) {
   return { ai_error: llm.lastError(t), jobs: { queued: db.get("SELECT COUNT(*) n FROM jobs WHERE tenant_id=? AND status='queued'", t).n, dead: db.all("SELECT id,type,last_error,attempts,finished_at FROM jobs WHERE tenant_id=? AND status='dead' ORDER BY finished_at DESC LIMIT 20", t) }, failed_actions: db.all("SELECT id,type,recipient,error FROM actions WHERE tenant_id=? AND error IS NOT NULL AND status='queued' LIMIT 20", t), connectors: db.all('SELECT id,type,name,status,last_sync_at,last_error,records,capabilities_json FROM connectors WHERE tenant_id=?', t).map((c) => ({ ...c, capabilities: j(c.capabilities_json, []) })), events: db.all('SELECT type,status,received_at,error FROM events WHERE tenant_id=? ORDER BY received_at DESC LIMIT 10', t), schedules: db.all('SELECT * FROM schedules WHERE tenant_id=?', t), audit: P.verifyAudit(t) };
 }
-module.exports = { reportData, digestInfo, checks, coverage, tally, packRows, listCases, caseDetail, listWorkers, workerDetail, listEvidence, listApprovals, overview, metrics, dashboardData, dashboardsFor, reportCsv, setupState, digestText, health, allChecks, isoDay, addDays, daysBetween };
+module.exports = { withReqCache, reportData, digestInfo, checks, coverage, tally, packRows, listCases, caseDetail, listWorkers, workerDetail, listEvidence, listApprovals, overview, metrics, dashboardData, dashboardsFor, reportCsv, setupState, digestText, health, allChecks, isoDay, addDays, daysBetween };

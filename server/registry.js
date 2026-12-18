@@ -20,7 +20,15 @@ const packDef = (key, ver) => {
   const r = ver ? db.get('SELECT * FROM packs WHERE key=? AND version=?', key, ver) : db.get('SELECT * FROM packs WHERE key=? ORDER BY version DESC', key);
   return r ? { ...j(r.definition_json), validation: j(r.validation_json, []) } : null;
 };
-const allPacks = () => db.all('SELECT key FROM packs GROUP BY key').map((r) => packDef(r.key));
+const allPacks = () => {
+  const seen = new Set(), out = [];
+  for (const r of db.all('SELECT * FROM packs ORDER BY key, version DESC')) {
+    if (seen.has(r.key)) continue;
+    seen.add(r.key);
+    out.push({ ...j(r.definition_json), validation: j(r.validation_json, []) });
+  }
+  return out;
+};
 const tenantPack = (t, k) => db.get('SELECT * FROM tenant_packs WHERE tenant_id=? AND pack_key=?', t, k);
 
 function merge(base, patch) {
@@ -30,20 +38,32 @@ function merge(base, patch) {
 }
 // Reviewed pack requirements stay untouched; active customer overrides are layered at read time.
 function effectiveControls(t) {
+  const tps = db.all("SELECT * FROM tenant_packs WHERE tenant_id=? AND status='active'", t);
+  if (!tps.length) return [];
+  const tpMap = new Map(tps.map((tp) => [tp.pack_key, tp]));
+  const packMap = new Map();
+  for (const r of db.all('SELECT * FROM packs')) packMap.set(`${r.key}\0${r.version}`, { ...j(r.definition_json), validation: j(r.validation_json, []) });
+  const overrides = new Map(), customs = [];
+  for (const ch of db.all("SELECT * FROM control_changes WHERE tenant_id=? AND status='active' AND kind IN ('override','custom') ORDER BY version DESC", t)) {
+    if (ch.kind === 'override') { if (!overrides.has(ch.control_key)) overrides.set(ch.control_key, ch); }
+    else customs.push(ch);
+  }
   const out = [];
-  for (const tp of db.all("SELECT * FROM tenant_packs WHERE tenant_id=? AND status='active'", t)) {
-    const p = packDef(tp.pack_key, tp.version);
+  for (const tp of tps) {
+    const p = packMap.get(`${tp.pack_key}\0${tp.version}`);
+    if (!p) continue;
     for (const c of p.controls) {
-      const o = db.get("SELECT * FROM control_changes WHERE tenant_id=? AND kind='override' AND control_key=? AND status='active' ORDER BY version DESC", t, c.key);
+      const o = overrides.get(c.key);
       const def = o ? merge(c, j(o.definition_json)) : c;
       out.push({ ...def, pack_key: p.key, pack_name: p.name, team: p.team, restricted: !!p.restricted, version_label: `${p.key}@${tp.version}/${c.key}${o ? `+override.${o.version}` : ''}`, overridden: !!o, mode: tp.mode, owner_user_id: tp.owner_user_id });
     }
   }
-  for (const r of db.all("SELECT * FROM control_changes WHERE tenant_id=? AND kind='custom' AND status='active'", t)) {
+  for (const r of customs) {
     const d = j(r.definition_json);
-    const tp = tenantPack(t, d.pack_key);
-    if (!tp || tp.status !== 'active') continue;
-    const p = packDef(d.pack_key, tp.version);
+    const tp = tpMap.get(d.pack_key);
+    if (!tp) continue;
+    const p = packMap.get(`${d.pack_key}\0${tp.version}`);
+    if (!p) continue;
     out.push({ ...d, key: r.control_key, pack_name: p.name, team: p.team, restricted: !!p.restricted, version_label: `custom/${r.control_key}@${r.version}`, custom: true, mode: tp.mode, owner_user_id: tp.owner_user_id });
   }
   return out;

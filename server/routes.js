@@ -218,7 +218,7 @@ add('POST', '/api/webhooks/slack/:slug', (ctx) => {
 add('GET', '/api/overview', ({ t, user }) => V.overview(t, user));
 // Sidebar counts, each counted exactly as the page it opens shows it. Setup and notices are null for
 // people who cannot open those pages.
-add('GET', '/api/nav', ({ t, user }) => ({
+add('GET', '/api/nav', ({ t, user }) => V.withReqCache(() => ({
   cases: V.listCases(t, user).length,
   approvals: V.listApprovals(t, user, 'pending').length,
   evidence: V.listEvidence(t, user).filter((e) => e.status === 'needs_review' && e.can_review).length,
@@ -226,7 +226,7 @@ add('GET', '/api/nav', ({ t, user }) => ({
   setup: P.isAdmin(user) ? V.setupState(t).gap_items.filter((g) => g.step !== 'packs').length : null,
   // When Aegis last ran the checks, for the "Checked" note in the top bar.
   checked_at: db.get('SELECT MAX(evaluated_at) AS last FROM evaluations WHERE tenant_id=? AND is_current=1', t)?.last || null,
-}));
+})));
 add('GET', '/api/checks', ({ t, user, q }) => ({ rows: V.checks(t, user, { status: q.get('status'), pack: q.get('pack'), subject: q.get('subject') }), coverage: V.coverage(t) }));
 // follow_up_block: why a follow-up would not be sent (validation mode, false finding, awaiting review), or null.
 const followUpBlock = (controls, c) => { const control = !c.closed_at && controls.find((x) => x.key === c.control_key); return control ? E.followUpBlock(c, control) : null; };

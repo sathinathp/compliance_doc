@@ -191,14 +191,14 @@ const canFinance = () => me.user.is_admin || me.user.role === 'finance';
 const canAddWorker = () => me.user.is_admin || me.user.role === 'hr';
 const refresh = () => go(route, routeArg, true);
 
-async function boot() {
+async function boot(initialMe) {
   if (/^#set-password\/[^/]+$/.test(location.hash)) {
     try { await api('/api/logout', {}); } catch { /* not signed in */ }
     me = null;
     showLogin();
     return;
   }
-  try { me = await api('/api/me'); } catch { return; }
+  try { me = initialMe || await api('/api/me'); } catch { return; }
   demoEnabled = me.demo;
   document.body.style.background = '';
   const ls = $('#loginScreen'); if (ls) { ls.hidden = true; ls.style.display = 'none'; ls.innerHTML = ''; }
@@ -3680,4 +3680,4 @@ document.addEventListener('click', (e) => {
   for (const m of document.querySelectorAll('details.row-menu[open]')) if (!m.contains(e.target) || e.target.closest('.row-menu-list button')) m.open = false;
 });
 window.addEventListener('hashchange', readHash);
-fetch('/api/me').then((r) => { if (r.ok) boot(); else showLogin(); });
+fetch('/api/me').then(async (r) => { if (r.ok) boot(await r.json().catch(() => null)); else showLogin(); });
