@@ -153,16 +153,16 @@ const server = http.createServer(async (req, res) => {
 async function start(port = +(process.env.PORT || 4100), { loop = true } = {}) {
   // One server per database: a second one would run the same background jobs and send messages twice.
   if (!db.lockServer()) throw new Error('Another Aegis server is already running on this database. Stop it first, or point this one at a different database.');
-  R.loadPacks(); P.recoverStale();
-  require('./evidence').recheckAcceptedHolders();
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen({ port, host: sandbox.isActive() ? '127.0.0.1' : undefined }, () => {
+    server.listen({ port, host: sandbox.isActive() ? '127.0.0.1' : '0.0.0.0' }, () => {
       server.off('error', reject);
       resolve();
     });
   });
   process.env.ACTUAL_PORT = String(server.address().port);
+  R.loadPacks(); P.recoverStale();
+  require('./evidence').recheckAcceptedHolders();
   if (process.env.AEGIS_DEMO === '1') { mock.reset(); if (!db.get('SELECT 1 x FROM tenants')) await seed(); }
   // Slack Socket Mode connections, for companies that saved an app token.
   if (loop) require('./slack').startAll(require('./chat').handle);
