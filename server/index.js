@@ -94,7 +94,7 @@ function serve(res, file, root = PUB) {
   fs.createReadStream(fp).pipe(res);
 }
 // Hides secret path parts (worker upload tokens) in logs.
-const logPath = (p) => p.replace(/^(\/(?:api\/)?(?:submit|checklist)\/)[^/]+/, '$1<token>');
+const logPath = (p) => p.replace(/^(\/(?:api\/)?(?:submit|checklist|invite)\/)[^/]+/, '$1<token>');
 function logRequest(req, status, started) {
   if (process.env.NODE_ENV === 'test' && !process.env.AEGIS_LOG_REQUESTS) return;
   console.log(`${new Date().toISOString()} ${req.method} ${logPath(new URL(req.url, 'http://x').pathname)} ${status} ${Date.now() - started}ms`);
@@ -139,6 +139,7 @@ const server = http.createServer(async (req, res) => {
       if (!u) throw new P.HttpError(401, 'Please sign in.');
       if (req.method !== 'GET' && req.headers['x-aegis-client'] !== 'web') throw new P.HttpError(403, 'Missing client header.');
       ctx.user = { ...u, type: 'user' }; ctx.t = u.tenant_id;
+      if (P.isWorker(u) && !route.o.employee) throw new P.HttpError(403, 'Employee accounts can only access their own portal.');
       if (req.method !== 'GET' && /^\/api\/(?:connectors|integrations\/(?:slack|email))(?:\/|$)/.test(url.pathname)) W.requireVerified(ctx.t);
     }
     if (sandbox.blocksIntegration(req.method, url.pathname)) throw new P.HttpError(403, 'The sandbox uses the sample HRMS and the local message outbox.');

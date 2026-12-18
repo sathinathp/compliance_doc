@@ -149,22 +149,28 @@ const I = {
   integrations: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
   settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
 };
-// Daily work first and without a heading, then records, then reporting. Organisation pages are
-// used mostly during setup, so they sit at the bottom of the menu, out of the way.
+// Daily work first, then records, then reporting. Organization / admin setup pages sit at the bottom.
 const NAV = [
-  ['', [['overview', 'Overview'], ['cases', 'Cases'], ['approvals', 'Approvals'], ['evidence', 'Evidence'], ['notices', 'Tax notices']]],
-  ['Records', [['workers', 'Workers'], ['checks', 'Checks'], ['packs', 'Compliance packs'], ['controls', 'Control rules']]],
-  ['Reporting', [['dashboards', 'Dashboards'], ['reports', 'Reports'], ['audit', 'Audit history'], ['metrics', 'Pilot metrics']]],
+  ['', [['overview', 'Overview'], ['cases', 'Cases'], ['evidence', 'Evidence'], ['approvals', 'Approvals']]],
+  ['Records', [['workers', 'Workers'], ['packs', 'Compliance packs']]],
+  ['Reporting', [['reports', 'Reports'], ['audit', 'Audit history']]],
 ];
-const NAV_ORG = [['setup', 'Company setup'], ['integrations', 'Connections'], ['templates', 'Message templates'], ['ai', 'AI and data'], ['settings', 'Settings']];
+const NAV_ORG = [['setup', 'Company setup'], ['integrations', 'Connections'], ['settings', 'Settings']];
 // Dashboards opens to its standard views (the ids match the built-in dashboards on the server).
 const DASH_VIEWS = [['builtin-readiness', 'Readiness'], ['builtin-expiring', 'Expiring soon'], ['builtin-gaps', 'Open gaps'], ['builtin-missing', 'Missing documents'], ['builtin-coverage', 'Coverage']];
-const HEAD = { overview: ['Workspace', 'Overview', 'Current status across activated packs, accepted evidence and open remediation.'], setup: ['Organization', 'Company setup', 'Get your organization ready: bring in your people, confirm requirements, and run the first check.'], cases: ['Workspace', 'Cases', 'Each gap moves from identified to closed. Only accepted evidence closes a case.'], approvals: ['Workspace', 'Approvals', 'Consequential actions wait here for an authorized person.'], evidence: ['Workspace', 'Evidence', 'AI proposes matches and fields. Uncertain documents go to a person.'], checks: ['Records', 'Checks', 'Every result has a reason, evidence references and a control version.'], workers: ['Records', 'Workers', 'Per-pack status for each worker. One pack never hides another.'], packs: ['Records', 'Compliance packs', 'Versioned packs reviewed and activated by an authorized person.'], controls: ['Records', 'Control rules', 'Draft, preview and approve changes before they take effect.'], integrations: ['Organization', 'Connections', 'Manage workforce sync, reporting channels, and message delivery.'], dashboards: ['Reporting', 'Dashboards', 'Readiness, expirations and gaps, counted from current checks.'], reports: ['Reporting', 'Reports', 'Reports to share with clients, auditors and managers.'], notices: ['Workspace', 'Tax notices', 'Letters from tax agencies and the replies Finance approves.'], metrics: ['Reporting', 'Pilot metrics', 'How the pilot is going, measured from Aegis records.'], audit: ['Reporting', 'Audit history', 'Every check, request and decision, in order. Entries cannot be edited or deleted.'], settings: ['Organization', 'Settings', 'Users, roles, reporting channel and schedules.'], ai: ['Organization', 'AI and data', 'Whether Aegis may use AI for your workspace, which documents it may read, and a record of every call.'], templates: ['Organization', 'Message templates', 'The words Aegis uses when it writes to your workers and case owners. Workers only receive wording your company has approved.'] };
+const HEAD = { overview: ['Workspace', 'Overview', 'Current status across activated packs, accepted evidence and open remediation.'], setup: ['Organization', 'Company setup', 'Get your organization ready: bring in your people, confirm requirements, and run the first check.'], cases: ['Workspace', 'Cases', 'Each gap moves from identified to closed. Only accepted evidence closes a case.'], approvals: ['Workspace', 'Approvals', 'Consequential actions wait here for an authorized person.'], evidence: ['Workspace', 'Evidence', 'AI proposes matches and fields. Uncertain documents go to a person.'], checks: ['Records', 'Checks', 'Every result has a reason, evidence references and a control version.'], workers: ['Records', 'Workers', 'Per-pack status for each worker. One pack never hides another.'], packs: ['Records', 'Compliance packs', 'Versioned packs reviewed and activated by an authorized person.'], controls: ['Records', 'Control rules', 'Draft, preview and approve changes before they take effect.'], integrations: ['Organization', 'Connections', 'Manage workforce sync, reporting channels, and message delivery.'], dashboards: ['Reporting', 'Dashboards', 'Readiness, expirations and gaps, counted from current checks.'], reports: ['Reporting', 'Reports', 'Reports to share with clients, auditors and managers.'], notices: ['Workspace', 'Tax notices', 'Letters from tax agencies and the replies Finance approves.'], metrics: ['Reporting', 'Pilot metrics', 'How the pilot is going, measured from Aegis records.'], audit: ['Reporting', 'Audit history', 'Every check, request and decision, in order. Entries cannot be edited or deleted.'], settings: ['Organization', 'Settings', 'Users, roles, reporting channel and schedules.'], ai: ['Organization', 'AI and data', 'Whether Aegis may use AI for your workspace, which documents it may read, and a record of every call.'], templates: ['Organization', 'Message templates', 'The words Aegis uses when it writes to your workers and case owners. Workers only receive wording your company has approved.'], empDashboard: ['Employee portal', 'My dashboard', 'Your compliance status, pending requests, and upcoming renewals.'], empDocuments: ['Employee portal', 'Upload & documents', 'Upload required licenses or certificates and track AI verification.'], empProfile: ['Employee portal', 'My details', 'Your role, work location, and account settings.'] };
+const NAV_EMP = [
+  ['', [['empDashboard', 'My dashboard'], ['empDocuments', 'Upload & documents'], ['empProfile', 'My details']]],
+];
+const EMP_ROUTES = new Set(['empDashboard', 'empDocuments', 'empProfile']);
+I.empDashboard = I.overview;
+I.empDocuments = I.evidence;
+I.empProfile = I.workers;
 
 // Ticked cases on the Cases page (ids). Cleared when the tab or page changes.
 const caseSel = new Set();
 let lastCaseCheck = null;
-let caseClosed = false, me = null, route = 'overview', routeArg = null, checkFilter = {}, evidenceSel = null, lastDraft = null, importPreview = null;
+let caseClosed = false, me = null, route = 'overview', routeArg = null, checkFilter = {}, evidenceSel = null, evidenceSubject = null, caseSubject = null, lastDraft = null, importPreview = null;
 // Evidence uploaded in this browser session, marked New in the inbox until the page is reloaded.
 const recentUploads = new Set();
 // The result of the last upload, so it is still there after the upload window closes. Kept in this
@@ -186,6 +192,12 @@ const canAddWorker = () => me.user.is_admin || me.user.role === 'hr';
 const refresh = () => go(route, routeArg, true);
 
 async function boot() {
+  if (/^#set-password\/[^/]+$/.test(location.hash)) {
+    try { await api('/api/logout', {}); } catch { /* not signed in */ }
+    me = null;
+    showLogin();
+    return;
+  }
   try { me = await api('/api/me'); } catch { return; }
   demoEnabled = me.demo;
   document.body.style.background = '';
@@ -226,6 +238,10 @@ function renderTop() {
   $('#meMenuEmail').textContent = me.user.email || '';
   $('#meMenuDemoRole').hidden = !me.demo;
   $('#meMenuDemoControls').hidden = !me.demo || !me.user.is_admin;
+  const coworkerBtn = $('[data-act="openChat"]');
+  if (coworkerBtn) coworkerBtn.hidden = !!me.user.is_worker;
+  const settingsLink = $('#meMenuSettings');
+  if (settingsLink) settingsLink.hidden = !!me.user.is_worker;
   syncTools();
 
   const userEmail = (me.user.email || '').toLowerCase();
@@ -279,21 +295,20 @@ function setDashboardViewsOpen(open) {
 }
 function renderNav() {
   setRailCollapsed(document.documentElement.classList.contains('rail-collapsed'), false);
-  const groups = (navId) => NAV.map(([group, items]) => {
-    const visible = items.filter(([key]) => canOpen(key));
+  const navSource = me?.user?.is_worker ? NAV_EMP : NAV;
+  const groups = (navId) => navSource.map(([group, items]) => {
+    const visible = me?.user?.is_worker ? items : items.filter(([key]) => canOpen(key));
     if (!visible.length) return '';
-    const viewId = navId + '-dashboard-views';
-    const links = visible.map(([key, label]) => (key === 'dashboards'
-      ? h`<div class="rail-tree"><div class="rail-tree-head">${navLink(key, label)}<button type="button" class="rail-disclosure" aria-controls="${viewId}">${raw(caretSvg)}</button></div><div class="rail-sub" id="${viewId}" role="group" aria-label="Dashboard views" hidden>${DASH_VIEWS.map(([id, name]) => h`<a class="rail-sublink" href="#dashboards/${id}">${name}</a>`)}</div></div>`
-      : navLink(key, label)));
+    const links = visible.map(([key, label]) => navLink(key, label));
     const titleId = group ? navId + '-' + group.toLowerCase() : '';
     return group
       ? h`<section class="rail-group" aria-labelledby="${titleId}"><h2 class="rail-group-title" id="${titleId}">${group}</h2>${links}</section>`
       : h`<section class="rail-group" aria-label="Daily work">${links}</section>`;
   });
-  const org = NAV_ORG.filter(([key]) => canOpen(key)).map(([key, label]) => navLink(key, label));
+  const org = me?.user?.is_worker ? [] : NAV_ORG.filter(([key]) => canOpen(key)).map(([key, label]) => navLink(key, label));
   $('#tabs').innerHTML = render(groups('tabs'));
   $('#tabsOrg').innerHTML = render(org);
+  $('#tabsOrg').hidden = !org.length;
   // The phone menu is one list: daily work, records, reporting, then the organisation pages.
   $('#sheetIn').innerHTML = render(h`${groups('sheetIn')}${org.length ? h`<section class="rail-group rail-group-org" aria-label="Organization">${org}</section>` : ''}`);
   setDashboardViewsOpen(dashboardViewsOpen);
@@ -315,7 +330,7 @@ function syncNav() {
 }
 // Refreshes the counts in place, so keyboard focus in the menu is never lost.
 async function loadNavCounts() {
-  if (navCountsLoading || !me?.user) return;
+  if (navCountsLoading || !me?.user || me.user.is_worker) return;
   navCountsLoading = true;
   try {
     navCounts = await api('/api/nav');
@@ -355,14 +370,27 @@ document.addEventListener('scroll', hideRailTip, true);
 
 function readHash() {
   if (!me) {
+    const inviteMatch = location.hash.match(/^#set-password\/([^/]+)$/);
+    if (inviteMatch && $('#loginScreen .main-desk')) { renderSetPassword(inviteMatch[1]); return; }
     const toSignup = location.hash.startsWith('#signup');
     if (toSignup && signupEnabled && $('#loginScreen .main-desk')) renderSignup();
-    else if (!toSignup && $('#signup-form')) showLogin();
+    else if (!toSignup && ($('#signup-form') || $('#set-password-form'))) showLogin();
     return;
   }
   // A new page never opens under a window left from the last one (the browser's Back button, or a link inside the window).
   closeModal();
   const [page, argument] = location.hash.slice(1).split('/');
+  if (me.user.is_worker) {
+    const target = EMP_ROUTES.has(page) ? page : 'empDashboard';
+    if (page !== target) history.replaceState(null, '', '#' + target);
+    go(target, argument || null);
+    return;
+  }
+  if (EMP_ROUTES.has(page)) {
+    history.replaceState(null, '', '#overview');
+    go('overview');
+    return;
+  }
   if (page === 'verify-email' && argument) {
     history.replaceState(null, '', '#setup');
     go('setup');
@@ -841,7 +869,9 @@ function reportDetail(r) {
 // Where document requests for this worker go, and a way to add or change it (HR and administrators).
 function workerContact(w) {
   const edit = (label) => (canAddWorker() ? h`<button type="button" class="btn-link-action" data-act="editEmail" data-id="${w.id}" data-name="${w.name}" data-email="${w.email || ''}" data-hrms="${String(w.source || '').startsWith('con_') ? '1' : ''}" data-back="1">${label}</button>` : '');
-  return w.email ? h`<p class="worker-contact"><span class="muted">Email</span> <b>${w.email}</b>${edit('Change')}</p>`
+  const invite = canAddWorker() && w.email && w.status === 'active'
+    ? h`<button type="button" class="btn-link-action" data-act="sendWorkerInvite" data-id="${w.id}" data-name="${w.name}">Send portal invite</button>` : '';
+  return w.email ? h`<p class="worker-contact"><span class="muted">Email</span> <b>${w.email}</b>${edit('Change')}${invite}</p>`
     : h`<div class="setup-note worker-contact-missing"><b>No email address</b>Document requests and reminders cannot reach ${w.name}. ${canAddWorker() ? '' : 'Ask HR or an administrator to add one.'}${edit('Add email')}</div>`;
 }
 function workerFoot(w, openN, total) {
@@ -881,6 +911,114 @@ function ovSummary({ coverage: c, fail_people: people, unknown_reasons: why, rea
   return h`${fail}${c.fail && c.unknown ? ', and ' : ''}${unknown}.${ready}`;
 }
 const VIEWS = {
+  async empDashboard() {
+    const data = await api('/api/employee/dashboard');
+    const { worker: w, checks, cases, evidence } = data;
+    const openCases = cases.filter((c) => !c.closed_at);
+    const passN = checks.filter((c) => c.status === 'pass').length;
+    const applicableN = checks.filter((c) => c.status !== 'not_applicable').length;
+    const readinessLabel = w.readiness === 'approved' ? 'Cleared' : w.readiness === 'blocked' ? 'Blocked' : 'Pending';
+    const readinessTone = w.readiness === 'approved' ? 'pass' : w.readiness === 'blocked' ? 'fail' : 'warn';
+
+    return h`<div class="stack">
+      <div class="kpi-grid">
+        <div class="kpi-card"><span class="kpi-label">Assignment readiness</span><div class="kpi-val"><span class="pill pill-${readinessTone}">${readinessLabel}</span></div><span class="kpi-sub">${w.facility || 'No location assigned'}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Checks passing</span><div class="kpi-val num">${passN} / ${applicableN}</div><span class="kpi-sub">${applicableN ? `${Math.round((passN / applicableN) * 100)}% complete` : 'No active checks'}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Open requests</span><div class="kpi-val num">${openCases.length}</div><span class="kpi-sub">${openCases.length ? 'Documents needed or in review' : 'Nothing open'}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Uploaded documents</span><div class="kpi-val num">${evidence.length}</div><span class="kpi-sub">${evidence.filter((e) => e.status === 'needs_review').length} awaiting review</span></div>
+      </div>
+
+      ${card('Action needed', openCases.length ? 'Upload the requested documents below to complete your compliance requirements.' : 'You have no open document requests right now.',
+        table(['Requirement', 'Due date', 'Status', 'Details', ''], openCases.map((c) => h`<tr>
+          <td><strong>${c.control_name}</strong><div class="case-sub">${words(c.pack_key)}</div></td>
+          <td class="num">${c.due_date || '—'}</td>
+          <td>${c.gap_kind === 'review' ? statusPill('needs_review') : c.gap_kind === 'data' ? h`<span class="pill pill-na">Setup needed</span>` : h`<span class="pill pill-warn">Document needed</span>`}</td>
+          <td class="small">${c.gap}</td>
+          <td class="row-action">${c.gap_kind !== 'data' ? h`<a class="btn-submit-green" href="#empDocuments/${c.control_key}">Upload</a>` : ''}</td>
+        </tr>`), ['All caught up', 'No open document requests.']))}
+
+      ${card('My compliance checks', 'Current status across your active requirements.',
+        table(['Requirement', 'Status', 'Details'], checks.filter((c) => c.status !== 'not_applicable').map((c) => h`<tr>
+          <td><strong>${c.control_name}</strong><div class="case-sub">${c.pack_name || words(c.pack_key)}</div></td>
+          <td>${statusPill(c.status)}</td>
+          <td class="small">${c.reason}</td>
+        </tr>`), ['No checks yet', 'Your organization has not activated compliance packs for your role yet.']))}
+    </div>`;
+  },
+
+  async empDocuments(controlArg) {
+    const data = await api('/api/employee/dashboard');
+    const { evidence, controls, checks } = data;
+    const sel = (on) => (on ? raw('selected') : '');
+    const activeChecks = (checks || []).filter((c) => c.status !== 'not_applicable');
+    const statusFor = (c) => {
+      if (c.status === 'pass') return statusPill('accepted');
+      if (evidence.some((e) => e.control_key === c.control_key && e.status === 'needs_review')) return statusPill('needs_review');
+      return h`<span class="pill pill-na">Not uploaded</span>`;
+    };
+    return h`<div class="stack">
+      ${card('Upload a document', 'Upload a license, certificate, or photo. Aegis reads the details and routes it for verification.', h`<form data-form="empUpload" class="upload-form">
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="form-label" for="empControl">Requirement</label>
+            <select id="empControl" name="control_key" class="form-select">
+              <option value="">Let Aegis match each file</option>
+              ${controls.map((c) => h`<option value="${c.key}" ${sel(controlArg === c.key)}>${c.pack}: ${c.name}</option>`)}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="empFile">Document file (image, PDF, or text)</label>
+            <input id="empFile" type="file" name="file" class="form-input" accept=".pdf,.txt,.doc,.docx,image/*" multiple required>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button type="submit" class="btn-submit-green">Upload document</button>
+        </div>
+        <div data-emp-upload-result class="mt"></div>
+      </form>`)}
+
+      ${card('Required documents', 'Everything required for your role and whether it has been uploaded.',
+        table(['Requirement', 'Pack', 'Status', ''], activeChecks.map((c) => h`<tr>
+          <td><strong>${c.control_name}</strong></td>
+          <td class="text-secondary">${c.pack_name || words(c.pack_key)}</td>
+          <td>${statusFor(c)}</td>
+          <td class="row-action">${c.status === 'pass' ? '' : h`<a class="btn-link-action" href="#empDocuments/${c.control_key}">Select</a>`}</td>
+        </tr>`), ['No requirements yet', 'Your organization has not activated compliance packs for your role yet.']))}
+
+      ${card('My uploaded documents', 'Every document you have submitted and the details extracted by Aegis.',
+        table(['Document', 'Requirement', 'Extracted details', 'Status', 'Notes', ''], evidence.map((e) => h`<tr>
+          <td><strong>${e.filename}</strong><div class="case-sub">${words(e.doc_type)} · ${date(e.created_at)}</div></td>
+          <td>${e.control_name || words(e.doc_type)}</td>
+          <td class="small">
+            ${e.holder_name ? h`<div><b>Name:</b> ${e.holder_name}</div>` : ''}
+            ${e.doc_number ? h`<div><b>No:</b> ${e.doc_number}</div>` : ''}
+            ${e.expires_on ? h`<div><b>Expires:</b> ${e.expires_on}</div>` : ''}
+            ${!e.holder_name && !e.doc_number && !e.expires_on ? h`<span class="muted">Pending review</span>` : ''}
+          </td>
+          <td>${statusPill(e.status)}</td>
+          <td class="small">${e.reject_reason || (e.review_reasons?.length ? e.review_reasons.join(' ') : '—')}</td>
+          <td class="row-action"><button type="button" class="btn-link-action" data-act="empPreview" data-id="${e.id}" data-name="${e.filename}">View</button></td>
+        </tr>`), ['No documents yet', 'Upload your first license or certificate above.']))}
+    </div>`;
+  },
+
+  async empProfile() {
+    const { worker: w } = await api('/api/employee/dashboard');
+    return h`<div class="stack">
+      ${card('My details', 'Information on file from your organization.', h`<div class="form-grid">
+        <div><span class="muted small">Full name</span><p><strong>${w.name}</strong></p></div>
+        <div><span class="muted small">Work email</span><p><strong>${w.email || '—'}</strong></p></div>
+        <div><span class="muted small">Role</span><p><strong>${w.role || '—'}</strong></p></div>
+        <div><span class="muted small">Category</span><p><strong>${words(w.category || '—')}</strong></p></div>
+        <div><span class="muted small">Assigned location</span><p><strong>${w.facility ? `${w.facility}${w.facility_state ? ` (${w.facility_state})` : ''}` : 'Not assigned'}</strong></p></div>
+        <div><span class="muted small">Entity</span><p><strong>${w.entity || '—'}</strong></p></div>
+        <div><span class="muted small">License type</span><p><strong>${w.license_type || '—'}</strong></p></div>
+        <div><span class="muted small">Hire date</span><p><strong>${w.hire_date || '—'}</strong></p></div>
+      </div>
+      <div class="mt"><button type="button" class="btn" data-act="changePassword">Change password</button></div>`)}
+    </div>`;
+  },
+
   // Overview: one answer at the top, then what needs you, readiness, coverage with its reasons,
   // priority cases, renewals, packs and (for administrators) recent activity. Every number links to
   // the list it was counted from, and no number is shown twice.
@@ -1044,28 +1182,60 @@ const VIEWS = {
     const autoPacks = new Set(packs.filter((p) => p.mode === 'auto').map((p) => p.key));
     // Why a follow-up would not be sent, known before sending. "Already sent today" is only known by the server.
     const skipOf = (c) => !autoPacks.has(c.pack_key) ? 'validation' : c.gap_kind === 'review' ? 'review' : '';
-    const selectable = !caseClosed && rows.some((c) => c.can_act);
-    for (const id of [...caseSel]) if (!rows.some((c) => c.id === id && c.can_act)) caseSel.delete(id);
+    const subjectKey = (c) => `${c.subject_type || 'worker'}:${c.subject_id || c.subject_name || ''}`;
+    const groupsMap = new Map();
+    for (const c of rows) {
+      const k = subjectKey(c);
+      let g = groupsMap.get(k);
+      if (!g) {
+        g = { key: k, name: c.subject_name || 'Unknown', items: [], packs: new Set(), overdue: 0, earliestDue: c.due_date || '' };
+        groupsMap.set(k, g);
+      }
+      g.items.push(c);
+      if (c.pack_key) g.packs.add(c.pack_key);
+      if (!caseClosed && isOverdue(c)) g.overdue++;
+      if (c.due_date && (!g.earliestDue || c.due_date < g.earliestDue)) g.earliestDue = c.due_date;
+    }
+    const groups = [...groupsMap.values()].sort((a, b) => (b.overdue - a.overdue) || (b.items.length - a.items.length) || a.name.localeCompare(b.name));
+    const activeGroup = caseSubject ? groupsMap.get(caseSubject) || null : null;
+    if (caseSubject && !activeGroup) caseSubject = null;
+
+    const shownRows = activeGroup ? activeGroup.items : rows;
+    const selectable = !caseClosed && shownRows.some((c) => c.can_act);
+    for (const id of [...caseSel]) if (!shownRows.some((c) => c.id === id && c.can_act)) caseSel.delete(id);
     const pickCell = (c) => !selectable ? '' : c.can_act
       ? h`<td class="select-cell"><label><input type="checkbox" class="case-check" data-id="${c.id}" ${caseSel.has(c.id) ? raw('checked') : ''} aria-label="${`Select ${c.control_name} for ${c.subject_name}`}"></label></td>`
       : h`<td class="select-cell"></td>`;
     const dueChips = caseClosed ? '' : h`<span class="filter-sep" aria-hidden="true"></span>${[['', 'Any due date', all.length], ...Object.entries(CASE_DUE).map(([k, [label, test]]) => [k, label, all.filter(test).length])].map(([k, label, n]) => h`<button class="chip${due === k ? ' on' : ''}" data-act="caseDue" data-v="${k}" aria-pressed="${due === k}">${label}${k ? ` (${n})` : ''}</button>`)}`;
-    const tabs = h`<div class="filters"><button class="chip${caseClosed ? '' : ' on'}" data-act="caseTab" data-v="">Open</button><button class="chip${caseClosed ? ' on' : ''}" data-act="caseTab" data-v="1">Closed</button>${dueChips}</div>`;
-    const caseRows = rows.map((c) => h`<tr class="click${caseSel.has(c.id) ? ' is-picked' : ''}" data-act="caseDetail" data-id="${c.id}" data-can-follow-up="${!caseClosed && c.can_act}" data-skip="${skipOf(c)}" data-name="${c.control_name}" data-subject="${c.subject_name}">
+    const tabs = h`<div class="filters">${activeGroup ? h`<button type="button" class="btn-link-action" data-act="clearCaseSubject" style="margin-right:8px">← All people</button>` : ''}<button class="chip${caseClosed ? '' : ' on'}" data-act="caseTab" data-v="">Open</button><button class="chip${caseClosed ? ' on' : ''}" data-act="caseTab" data-v="1">Closed</button>${dueChips}</div>`;
+    const followUps = selectable ? h`<button class="btn-intake-evidence" id="chaseAllBtn" data-act="chaseAll">Follow up on all</button>` : '';
+    const late = all.filter(isOverdue).length;
+
+    if (!activeGroup) {
+      const personRows = groups.map((g) => h`<tr class="click" data-act="selectCaseSubject" data-key="${g.key}">
+        <td><button class="row-title" data-act="selectCaseSubject" data-key="${g.key}">${g.name}</button></td>
+        <td class="num"><b>${g.items.length}</b>${g.overdue ? h` <span class="pill pill-fail">${g.overdue} overdue</span>` : ''}</td>
+        <td>${[...g.packs].map(packTag)}</td>
+        <td class="due-cell">${g.earliestDue ? h`<span>${date(g.earliestDue)}${dueNote(g.earliestDue, !caseClosed)}</span>` : '—'}</td>
+        <td class="row-action"><button type="button" class="btn-link-action" data-act="selectCaseSubject" data-key="${g.key}">View cases</button></td>
+      </tr>`);
+      return card(caseClosed ? 'Closed cases' : due ? `Open cases: ${CASE_DUE[due][0].toLowerCase()}` : 'Open cases', caseClosed ? `${plural(groups.length, 'person', 'people')} · ${plural(rows.length, 'closed case')}. Click a name to view details.` : `${plural(groups.length, 'person', 'people')} · ${rows.length} open${late ? ` · ${late} overdue` : ''}. Click a name to view assigned cases and follow up.`,
+        h`${tabs}${table(['Name', caseClosed ? 'Closed' : 'Open', 'Packs', 'Earliest due', ''], personRows, caseClosed ? ['No closed cases yet', 'Cases appear here once accepted evidence closes them.'] : due ? [`No cases ${CASE_DUE[due][0].toLowerCase()}`, 'Choose Any due date to see every open case.'] : ['No open cases', 'Every check in scope passes, or its gap is already closed.'])}`, followUps);
+    }
+
+    const caseRows = activeGroup.items.map((c) => h`<tr class="click${caseSel.has(c.id) ? ' is-picked' : ''}" data-act="caseDetail" data-id="${c.id}" data-can-follow-up="${!caseClosed && c.can_act}" data-skip="${skipOf(c)}" data-name="${c.control_name}" data-subject="${c.subject_name}">
       ${pickCell(c)}
-      <td class="case-main" title="${c.gap}"><button class="row-title" data-act="caseDetail" data-id="${c.id}">${c.control_name}</button><div class="case-sub">${c.subject_name}<span aria-hidden="true"> · </span><span class="mono">${c.id}</span></div></td>
+      <td class="case-main" title="${c.gap}"><button class="row-title" data-act="caseDetail" data-id="${c.id}">${c.control_name}</button><div class="case-sub"><span class="mono">${c.id}</span></div></td>
       <td>${packTag(c.pack_key)}</td>
       <td><div class="stage-cell">${statePill(c.state)}${c.escalated ? h`<span class="pill pill-fail">Escalated</span>` : ''}</div></td>
       <td class="owner-cell">${c.owner_name || c.owner_team || 'Unassigned'}</td>
       <td class="due-cell"><span>${date(c.due_date)}${dueNote(c.due_date, !caseClosed)}</span></td>
-      <td class="${c.finding_verdict ? '' : 'muted'}">${c.finding_verdict ? words(c.finding_verdict) : 'Not reviewed yet'}</td>
+      <td class="${c.finding_verdict ? '' : 'muted'}">${c.finding_verdict ? words(c.finding_verdict) : c.gap_kind === 'review' ? 'Needs review' : c.gap_kind === 'data' ? 'Missing details' : 'Not uploaded'}</td>
       <td class="row-action">${caseClosed ? words(c.closure) : c.can_act && !c.follow_up_block ? h`<button class="top-action-btn btn-row" data-act="followUp" data-id="${c.id}">Follow up</button>` : ''}</td>
     </tr>`);
-    const followUps = selectable ? h`<button class="btn-intake-evidence" id="chaseAllBtn" data-act="chaseAll">Follow up on all</button>` : '';
     const allBox = h`<label class="select-all"><input type="checkbox" class="case-check-all" aria-label="Select all cases shown"></label>`;
-    const late = all.filter(isOverdue).length;
-    return card(caseClosed ? 'Closed cases' : due ? `Open cases: ${CASE_DUE[due][0].toLowerCase()}` : 'Open cases', caseClosed ? 'Cases closed by accepted evidence or no longer applicable.' : due ? `${rows.length} of ${all.length} open cases. Open a case to see its gap and history.` : `${all.length} open${late ? ` · ${late} overdue` : ''}. Open a case to see its gap and history.`,
-      h`${tabs}${table([...(selectable ? [allBox] : []), 'Case', 'Pack', 'Stage', 'Owner', 'Due', 'Finding', caseClosed ? 'How it closed' : ''], caseRows, caseClosed ? ['No closed cases yet', 'Cases appear here once accepted evidence closes them.'] : due ? [`No cases ${CASE_DUE[due][0].toLowerCase()}`, 'Choose Any due date to see every open case.'] : ['No open cases', 'Every check in scope passes, or its gap is already closed.'])}`, followUps);
+    return card(`${activeGroup.name}`, `${plural(activeGroup.items.length, caseClosed ? 'closed case' : 'open case')}${activeGroup.overdue ? ` · ${activeGroup.overdue} overdue` : ''}. Click a case to see its gap and history.`,
+      h`${tabs}${table([...(selectable ? [allBox] : []), 'Case', 'Pack', 'Stage', 'Owner', 'Due', 'Finding', caseClosed ? 'How it closed' : ''], caseRows, ['No cases', 'No cases for this person.'])}`, followUps);
   },
   async approvals() {
     scope(null);
@@ -1095,10 +1265,39 @@ const VIEWS = {
     const order = { needs_review: 0, rejected: 1 };
     const rows = list.sort((a, b) => (order[a.status] ?? 2) - (order[b.status] ?? 2));
     const controls = Object.fromEntries(ctl.controls.map((c) => [c.key, c]));
-    const ev = rows.find((e) => e.id === evidenceSel) || rows.find((e) => e.status === 'needs_review') || null;
+    const subjectKey = (e) => `${e.subject_type || 'worker'}:${e.subject_id || e.subject_name || ''}`;
+
+    let ev = evidenceSel ? rows.find((e) => e.id === evidenceSel) || null : null;
+    if (ev) evidenceSubject = subjectKey(ev);
+
+    // Group documents by person/subject so admins see names first, then click to view documents.
+    const groupsMap = new Map();
+    for (const e of rows) {
+      const k = subjectKey(e);
+      let g = groupsMap.get(k);
+      if (!g) {
+        g = { key: k, name: e.subject_name || 'Unknown', items: [], review: 0, rejected: 0 };
+        groupsMap.set(k, g);
+      }
+      g.items.push(e);
+      if (e.status === 'needs_review') g.review++;
+      else if (e.status === 'rejected') g.rejected++;
+    }
+    const groups = [...groupsMap.values()].sort((a, b) => (b.review - a.review) || (b.rejected - a.rejected) || a.name.localeCompare(b.name));
+    const activeGroup = evidenceSubject ? groupsMap.get(evidenceSubject) || null : null;
+    if (evidenceSubject && !activeGroup) { evidenceSubject = null; ev = null; }
+
     const waiting = rows.filter((e) => e.status === 'needs_review').length;
-    return h`<div class="bottom-split-row evidence-layout"><div class="split-card"><div class="split-card-header"><div><h3 class="split-title">Evidence inbox</h3><p class="muted small">${rows.length} document${rows.length === 1 ? '' : 's'}${waiting ? ` · ${waiting} waiting for review` : ''}</p></div></div>${lastUploadNote(lastUpload())}${table(['Document', 'Subject', 'Confidence', 'Status'], rows.map((e) => h`<tr class="click${e.id === ev?.id ? ' selected' : ''}" data-act="selectEvidence" data-id="${e.id}"><td><button class="row-title" data-act="selectEvidence" data-id="${e.id}">${words(e.doc_type)}</button>${recentUploads.has(e.id) ? h` <span class="pill pill-blue new-tag">New</span>` : ''}${e.requirement_note ? h` <span class="pill pill-warn new-tag" title="${e.requirement_note}">Not required</span>` : ''}<div class="muted small">${e.filename}</div></td><td class="text-secondary">${e.subject_name}</td><td>${e.source === 'demo_seed' ? '—' : `${Math.round((e.confidence || 0) * 100)}%`}</td><td>${statePill(e.status)}</td></tr>`), ['No evidence yet', 'Documents appear here when workers send them or you upload them.'])}</div>
-    ${ev ? evidencePanel(ev, controls, rows) : h`<aside class="split-card inspector" aria-label="Document details"><div class="inspector-head"><h3 class="split-title">Document details</h3></div><div class="inspector-body">${emptyState(['Pick a document', 'Its details and what Aegis read from it show here.'])}</div></aside>`}</div>`;
+    const leftPanel = activeGroup
+      ? h`<div class="split-card"><div class="split-card-header"><div><button type="button" class="btn-link-action" data-act="clearEvidenceSubject">← All people</button><h3 class="split-title" style="margin-top:4px">${activeGroup.name}</h3><p class="muted small">${plural(activeGroup.items.length, 'document')}${activeGroup.review ? ` · ${activeGroup.review} waiting for review` : ''}</p></div></div>${lastUploadNote(lastUpload())}${table(['Document', 'Confidence', 'Status'], activeGroup.items.map((e) => h`<tr class="click${e.id === ev?.id ? ' selected' : ''}" data-act="selectEvidence" data-id="${e.id}"><td><button class="row-title" data-act="selectEvidence" data-id="${e.id}">${words(e.doc_type)}</button>${recentUploads.has(e.id) ? h` <span class="pill pill-blue new-tag">New</span>` : ''}${e.requirement_note ? h` <span class="pill pill-warn new-tag" title="${e.requirement_note}">Not required</span>` : ''}<div class="muted small">${e.filename}</div></td><td>${e.source === 'demo_seed' ? '—' : `${Math.round((e.confidence || 0) * 100)}%`}</td><td>${statePill(e.status)}</td></tr>`), ['No documents', 'No documents for this person.'])}</div>`
+      : h`<div class="split-card"><div class="split-card-header"><div><h3 class="split-title">Evidence inbox</h3><p class="muted small">${plural(groups.length, 'person', 'people')} · ${plural(rows.length, 'document')}${waiting ? ` · ${waiting} waiting for review` : ''}</p></div></div>${lastUploadNote(lastUpload())}${table(['Name', 'Documents', 'Status'], groups.map((g) => h`<tr class="click" data-act="selectEvidenceSubject" data-key="${g.key}"><td><button class="row-title" data-act="selectEvidenceSubject" data-key="${g.key}">${g.name}</button></td><td class="num">${g.items.length}</td><td>${g.review ? h`<span class="pill pill-warn">${g.review} needs review</span>` : g.rejected ? h`<span class="pill pill-fail">${g.rejected} rejected</span>` : h`<span class="pill pill-pass">Accepted</span>`}</td></tr>`), ['No evidence yet', 'Documents appear here when workers send them or you upload them.'])}</div>`;
+
+    const emptyRight = activeGroup
+      ? emptyState(['Pick a document', `Select a document for ${activeGroup.name} on the left to review its details.`])
+      : emptyState(['Pick a person', 'Click a name on the left to view their uploaded documents.']);
+
+    return h`<div class="bottom-split-row evidence-layout">${leftPanel}
+    ${ev ? evidencePanel(ev, controls, rows) : h`<aside class="split-card inspector" aria-label="Document details"><div class="inspector-head"><h3 class="split-title">Document details</h3></div><div class="inspector-body">${emptyRight}</div></aside>`}</div>`;
   },
   async packs() {
     scope(null);
@@ -1249,6 +1448,7 @@ const VIEWS = {
     if (!me.user.is_admin) return h`<div class="plain-card empty">Settings are available to administrators.</div>`;
     const [users, hl, coworker] = await Promise.all([api('/api/users'), api('/api/health'), api('/api/coworker/settings')]);
     return h`<div class="stack">${coworkerPolicyPanel(coworker)}
+    ${card('AI, data & templates', 'Manage AI document access, call logs, and approved worker message wording.', h`<div class="row"><a class="btn-card-outline" href="#ai">AI and data</a><a class="btn-card-outline" href="#templates">Message templates</a><a class="btn-card-outline" href="#controls">Control rules</a></div>`)}
     ${card('Users & Roles', 'Roles limit which packs a person can act on. Immigration records are restricted. Deactivated people keep their history but cannot sign in.', table(['Person', 'Role', 'Status', num('Open cases'), ''], users.map((u) => h`<tr class="${u.disabled_at ? 'is-muted-row' : ''}"><td><strong>${u.name}</strong>${u.is_you ? h` <span class="pill pill-na">You</span>` : ''}<div class="case-sub">${u.email}</div></td><td>${roleName(u.role)}</td><td>${u.disabled_at ? h`<span class="pill pill-na">Deactivated</span>` : h`<span class="pill pill-pass">Active</span>`}</td><td class="num">${u.open_cases}</td><td class="row-action">${u.is_you ? h`<button class="btn-link-action" data-act="changePassword">Change your password</button>` : manageMenu([
       !u.disabled_at && h`<button role="menuitem" data-act="userRole" data-id="${u.id}" data-name="${u.name}" data-role="${u.role}">Change role</button>`,
       !u.disabled_at && h`<button role="menuitem" data-act="userPassword" data-id="${u.id}" data-name="${u.name}">Reset password</button>`,
@@ -1718,6 +1918,16 @@ async function selectPersonaInWorkspace(p) {
 }
 
 const ACT = {
+  async sendWorkerInvite(el) {
+    el.disabled = true;
+    try {
+      const r = await api(`/api/workers/${el.dataset.id}/invite`, {});
+      toast(r.email_sent ? `Portal invite email sent for ${el.dataset.name}.` : `Invite created for ${el.dataset.name}${r.email_error ? `: ${r.email_error}` : '.'}`, r.email_sent ? 'success' : 'warning');
+    } finally { el.disabled = false; }
+  },
+  async empPreview(el) {
+    openModal(el.dataset.name || 'Document', 'Your uploaded file', h`<div class="preview-frame"><img src="/api/employee/evidence/${el.dataset.id}/preview" alt="${el.dataset.name || 'Uploaded document'}" style="max-width:100%;border-radius:8px" onerror="this.replaceWith(Object.assign(document.createElement('p'),{className:'muted',textContent:'Preview not available for this file type. Use Download below.'}))"></div>`, h`<a class="btn" href="/api/employee/evidence/${el.dataset.id}/file">Download</a><button class="btn primary" data-act="closeModal">Close</button>`);
+  },
   async openVerificationInbox() {
     const { link } = await api('/api/verify-email/inbox');
     openModal(me.workspace_email?.delivery === 'sandbox' ? 'Sandbox inbox' : 'Test inbox', me.user.email, link ? h`
@@ -1816,7 +2026,9 @@ const ACT = {
     } finally { el.disabled = false; }
   },
   async decide(el) { await api(`/api/approvals/${el.dataset.id}/decide`, { decision: el.dataset.d }); toast(`Marked ${el.dataset.d}.`, 'success'); after(); },
-  caseTab(el) { caseClosed = !!el.dataset.v; caseSel.clear(); if (routeArg) location.hash = 'cases'; else refresh(); },
+  selectCaseSubject(el, ev) { ev?.stopPropagation(); caseSubject = el.dataset.key; caseSel.clear(); refresh(); },
+  clearCaseSubject(el, ev) { ev?.stopPropagation(); caseSubject = null; caseSel.clear(); refresh(); },
+  caseTab(el) { caseClosed = !!el.dataset.v; caseSubject = null; caseSel.clear(); if (routeArg) location.hash = 'cases'; else refresh(); },
   caseDue(el) { caseSel.clear(); location.hash = el.dataset.v ? `cases/${el.dataset.v}` : 'cases'; },
   ovCases(el) { ovMine = !!el.dataset.v; refresh(); },
   // Users: each action opens a short window that says what will happen before it happens.
@@ -1916,6 +2128,8 @@ const ACT = {
         <div class="row"><button class="btn-cancel" type="button" data-act="closeModal">Cancel</button><button class="btn-submit-green">Approve</button></div>
       </form>`);
   },
+  selectEvidenceSubject(el, ev) { ev?.stopPropagation(); evidenceSubject = el.dataset.key; evidenceSel = null; refresh(); },
+  clearEvidenceSubject(el, ev) { ev?.stopPropagation(); evidenceSubject = null; evidenceSel = null; refresh(); },
   selectEvidence(el, ev) { ev?.stopPropagation(); evidenceSel = el.dataset.id; refresh(); },
   dismissLastUpload() { try { localStorage.removeItem(lastUploadKey()); } catch { /* nothing to remove */ } refresh(); },
   // Moves one or more documents to the worker named on them. In the upload window each moved file's
@@ -1956,7 +2170,7 @@ const ACT = {
   },
   async addWorker() {
     const L = await api('/api/locations');
-    openModal('Add worker', 'Aegis checks a new worker against your active packs as soon as they are saved.', h`<form data-form="addWorker"><div class="form-grid"><div class="form-group"><label class="form-label" for="awName">Full name</label><input id="awName" name="name" class="form-select" required maxlength="120" autocomplete="off"></div><div class="form-group"><label class="form-label" for="awEmail">Work email</label><input id="awEmail" name="email" type="email" class="form-select" autocomplete="off"></div><div class="form-group"><label class="form-label" for="awRole">Job title</label><input id="awRole" name="role" class="form-select" required maxlength="120"></div><div class="form-group"><label class="form-label" for="awCat">Category</label><select id="awCat" name="category" class="form-select"><option value="clinical">Clinical</option><option value="corporate">Corporate</option></select></div><div class="form-group"><label class="form-label" for="awLic">License type</label><select id="awLic" name="license_type" class="form-select"><option value="">None</option><option>RN</option><option>NP</option><option>MD</option><option>PT</option></select></div><div class="form-group"><label class="form-label" for="awHire">Hire date</label><input id="awHire" name="hire_date" type="date" class="form-select" value="${me.today}"></div></div>
+    openModal('Add worker', 'Aegis checks a new worker against your active packs as soon as they are saved.', h`<form data-form="addWorker"><div class="form-grid"><div class="form-group"><label class="form-label" for="awName">Full name</label><input id="awName" name="name" class="form-select" required maxlength="120" autocomplete="off"></div><div class="form-group"><label class="form-label" for="awEmail">Work email</label><input id="awEmail" name="email" type="email" class="form-select" autocomplete="off"></div><div class="form-group"><label class="form-label" for="awRole">Job title</label><input id="awRole" name="role" class="form-select" required maxlength="120"></div><div class="form-group"><label class="form-label" for="awCat">Category</label><select id="awCat" name="category" class="form-select"><option value="clinical">Clinical</option><option value="corporate">Corporate</option></select></div><div class="form-group"><label class="form-label" for="awLic">License type</label><select id="awLic" name="license_type" class="form-select"><option value="">None</option><option>RN</option><option>NP</option><option>MD</option><option>PT</option></select></div><div class="form-group"><label class="form-label" for="awHire">Hire date</label><input id="awHire" name="hire_date" type="date" class="form-select" value="${me.today}"></div><div class="form-group"><label class="form-label" for="awAccess">Portal access</label><select id="awAccess" name="access" class="form-select"><option value="worker">Employee portal (send invite)</option>${me.user.is_admin ? h`<option value="admin">Administrator (send invite)</option>` : ''}<option value="none">No login access</option></select></div></div>
       ${placePickers(L, { optional: true, company: true })}<button class="btn-submit-green">Save worker</button></form>`, null, true);
   },
   importRoster() { importPreview = null; openModal('Import Worker Roster', 'Excel or CSV. You review the mapping before anything is saved.', h`<form data-form="importFile"><div class="drop-zone-box"><input type="file" name="file" accept=".csv,.xlsx" required aria-label="Roster file"><span class="subtext mt">Columns like Name, Email, Role, Facility, State, License Type, Hire Date</span></div><button class="btn-submit-green mt">Preview import</button></form>`); },
@@ -2207,10 +2421,46 @@ const ACT = {
 };
 const after = () => refresh();
 const FORM = {
+  async empUpload(d, f) {
+    const files = [...f.elements.file.files];
+    if (!files.length) return;
+    const btn = f.querySelector('[type="submit"]');
+    const box = f.querySelector('[data-emp-upload-result]');
+    if (btn) btn.disabled = true;
+    try {
+      const results = [];
+      for (const file of files) {
+        const res = await api('/api/employee/evidence', {
+          control_key: d.control_key || null,
+          file: await fileData(file),
+        });
+        results.push(res);
+      }
+      const accepted = results.filter((r) => r.status === 'accepted' || r.status === 'covered').length;
+      toast(accepted === results.length ? 'Document accepted!' : 'Document uploaded and sent for verification.', 'success');
+      if (box) {
+        box.innerHTML = render(h`<div class="setup-note is-info"><b>Upload complete</b><ul>${results.map((r) => h`<li><strong>${r.filename}</strong>: ${words(r.status)}${r.reasons?.length ? ` — ${r.reasons.join(' ')}` : ''}</li>`)}</ul></div>`);
+      }
+      f.reset();
+      setTimeout(() => go('empDocuments', routeArg, true), 900);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  },
   async chat(d, f) {
     if (await sendChat(d.text) && f.elements.text.value === d.text) f.reset();
   },
-  async addWorker(d) { await api('/api/workers', placeFields(d)); toast('Worker added. Checks are running.', 'success'); closeModal(); setTimeout(after, 1200); },
+  async addWorker(d) {
+    const r = await api('/api/workers', placeFields(d));
+    const msg = r.invite?.email_sent
+      ? 'Worker added and password-setup email sent.'
+      : r.invite?.invited
+        ? 'Worker added and portal account created.'
+        : 'Worker added. Checks are running.';
+    toast(msg, 'success');
+    closeModal();
+    setTimeout(after, 1200);
+  },
   async editEmail(d, f) {
     const r = await api(`/api/workers/${f.dataset.id}/email`, { email: d.email });
     toast(r.changed ? `Email saved for ${f.dataset.name}. Document requests can now reach them.` : 'No change: that is already their email.', 'success');
@@ -2921,6 +3171,8 @@ async function showLogin() {
     });
   }
   if (signupEnabled && location.hash.startsWith('#signup')) renderSignup();
+  const inviteMatch = location.hash.match(/^#set-password\/([^/]+)$/);
+  if (inviteMatch) renderSetPassword(inviteMatch[1]);
   const ssoError = location.hash.match(/^#sso-error\/([\w-]+)$/);
   if (ssoError) {
     history.replaceState(null, '', '#');
@@ -2977,6 +3229,64 @@ const SIGNUP_FIELDS = [
   { name: 'email', label: 'Work email', autocomplete: 'email', type: 'email', placeholder: 'name@company.com', max: 254, error: 'Enter a valid work email.' },
   { name: 'password', label: 'Password', autocomplete: 'new-password', type: 'password', min: 12, max: 128, error: 'Use a password of 12 to 128 characters.' },
 ];
+
+async function renderSetPassword(inviteToken) {
+  const desk = $('#loginScreen .main-desk');
+  if (!desk) return;
+  desk.innerHTML = `<h1 id="authTitle" tabindex="-1">Set your password</h1><p class="auth-lead">Checking your invite link…</p>`;
+  let info;
+  try {
+    info = await api(`/api/invite/${encodeURIComponent(inviteToken)}`);
+  } catch (err) {
+    desk.innerHTML = `
+      <h1 id="authTitle" tabindex="-1">Invite unavailable</h1>
+      <p class="auth-lead">${esc(err.message)}</p>
+      <p class="auth-switch"><a href="#">Back to sign in</a></p>`;
+    return;
+  }
+  desk.innerHTML = `
+    <h1 id="authTitle" tabindex="-1">Welcome, ${esc(info.name)}</h1>
+    <p class="auth-lead">Set a password for <b>${esc(info.email)}</b> to open your ${esc(info.company)} ${info.role === 'admin' ? 'administrator workspace' : 'employee portal'}.</p>
+    <form id="set-password-form" class="auth-form" novalidate>
+      <div class="auth-field">
+        <label for="sp-password">Create password</label>
+        <div class="auth-password">
+          <input id="sp-password" name="password" type="password" autocomplete="new-password" maxlength="128" required />
+          <button type="button" id="sp-toggle" class="auth-text-btn" aria-pressed="false" aria-label="Show password">Show</button>
+        </div>
+        <p class="auth-help">Use 12 to 128 characters.</p>
+      </div>
+      <div class="auth-field">
+        <label for="sp-confirm">Confirm password</label>
+        <input id="sp-confirm" name="confirm" type="password" autocomplete="new-password" maxlength="128" required />
+      </div>
+      <button class="auth-primary" id="sp-submit" type="submit">Save password &amp; sign in</button>
+      <p class="status status-desk" id="sp-status" role="status" aria-live="polite"></p>
+    </form>
+    <p class="auth-switch">Already have a password? <a href="#">Sign in</a></p>`;
+  bindPasswordToggle($('#sp-toggle'), $('#sp-password'));
+  const form = $('#set-password-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const p1 = $('#sp-password').value;
+    const p2 = $('#sp-confirm').value;
+    const status = $('#sp-status');
+    if (p1.length < 12 || p1.length > 128) { status.className = 'status status-desk err'; status.textContent = 'Use a password of 12 to 128 characters.'; return; }
+    if (p1 !== p2) { status.className = 'status status-desk err'; status.textContent = 'Passwords do not match.'; return; }
+    const btn = $('#sp-submit');
+    btn.disabled = true;
+    try {
+      await api(`/api/invite/${encodeURIComponent(inviteToken)}`, { password: p1 });
+      history.replaceState(null, '', info.role === 'admin' ? '#overview' : '#empDashboard');
+      await boot();
+    } catch (err) {
+      status.className = 'status status-desk err';
+      status.textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
 
 // #signup is the plain form. #signup/sso/<handle> comes back from Microsoft or Google with the person's
 // confirmed name and email, so only the organization name is left to fill in.

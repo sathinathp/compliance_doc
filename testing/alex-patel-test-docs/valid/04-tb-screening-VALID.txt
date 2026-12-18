@@ -1,0 +1,5 @@
+Tuberculosis (TB) Screening Record - QuantiFERON Gold
+Name: Alex Patel
+Record No: TB-77310
+Test Date: 2026-10-01
+Result: Negative

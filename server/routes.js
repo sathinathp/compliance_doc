@@ -6,6 +6,7 @@ const CoworkerPolicy = require('./coworker-policy');
 const AiPolicy = require('./ai-policy');
 const Templates = require('./templates');
 const Checklist = require('./checklist');
+const WorkerPortal = require('./worker-portal');
 const AiLog = require('./ai-log');
 const db = require('./lib/db'), { clock, id, sha256, token, j, count, US_STATES, hashPassword, checkPassword } = require('./lib/util');
 const docread = require('./lib/docread');
@@ -122,16 +123,27 @@ function sessionCookie(value, maxAge) {
   const secure = /^https:/.test(process.env.AEGIS_BASE_URL || '') ? '; Secure' : '';
   return `${sandbox.sessionCookie()}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure}`;
 }
-add('POST', '/api/logout', ({ sid, res }) => { db.run('DELETE FROM sessions WHERE token_hash=?', sha256(sid || '')); res.setHeader('set-cookie', sessionCookie('', 0)); return { ok: true }; });
+add('POST', '/api/logout', ({ sid, res }) => { db.run('DELETE FROM sessions WHERE token_hash=?', sha256(sid || '')); res.setHeader('set-cookie', sessionCookie('', 0)); return { ok: true }; }, { employee: true });
 add('GET', '/api/me', ({ t, user }) => {
   const tn = db.get('SELECT name,slug,kind FROM tenants WHERE id=?', t);
   const verification = W.verification(t);
+  const workerId = P.isWorker(user) ? (user.worker_id || db.get('SELECT id FROM workers WHERE tenant_id=? AND lower(email)=lower(?)', t, user.email)?.id || null) : null;
   return {
-    user: { id: user.id, name: user.name, email: user.email, role: user.role, role_label: P.ROLE_LABEL[user.role], can_restricted: P.canSeeRestricted(user), is_admin: P.isAdmin(user) },
+    user: { id: user.id, name: user.name, email: user.email, role: user.role, role_label: P.ROLE_LABEL[user.role], can_restricted: P.canSeeRestricted(user), is_admin: P.isAdmin(user), is_worker: P.isWorker(user), worker_id: workerId },
     tenant: tn, demo: demo() && !verification, sandbox: sandbox.isActive(), today: clock.today(),
     workspace_email: verification ? { pending: !verification.verified_at, can_verify: verification.user_id === user.id && W.enabled(), delivery: W.delivery() } : null,
   };
-});
+}, { employee: true });
+add('GET', '/api/invite/:token', ({ p, res }) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const { user, worker, company } = WorkerPortal.peekInvite(p.token);
+  return { name: worker.name, email: user.email, company, role: user.role };
+}, { public: true });
+add('POST', '/api/invite/:token', ({ p, body, res }) => {
+  const { userId } = WorkerPortal.acceptInvite(p.token, body?.password);
+  res.setHeader('set-cookie', sessionCookie(createSession(userId), 43200));
+  return { ok: true };
+}, { public: true });
 const tokenCase = (raw) => {
   const s = db.get('SELECT * FROM submission_tokens WHERE token_hash=?', sha256(raw));
   if (!s || s.expires_at < clock.iso()) throw new HttpError(410, 'This link has expired or is not valid.');
@@ -253,18 +265,25 @@ add('GET', '/api/locations', ({ t }) => ({
   entities: db.all('SELECT name FROM entities WHERE tenant_id=? ORDER BY name', t),
   states: STATE_LIST,
 }));
-add('POST', '/api/workers', ({ t, user, body }) => {
+add('POST', '/api/workers', async ({ t, user, body }) => {
   edit(user); if (!P.isAdmin(user) && user.role !== 'hr') throw new HttpError(403, 'HR or administrator role required.');
   const name = String(body.name || '').trim();
   if (!name) throw new HttpError(400, 'Name is required.');
+  const access = body.access === 'admin' || body.access === 'none' ? body.access : 'worker';
+  if (access === 'admin' && !P.isAdmin(user)) throw new HttpError(403, 'Only administrators can grant administrator access.');
   const places = C.placesFrom(t, body);
   const r = C.upsertWorker(t, { name, email: String(body.email || '').trim(), role: body.role, license_type: body.license_type || null, category: body.category, dept: body.dept, ...places, hire_date: body.hire_date || clock.today(), work_auth_expires: body.work_auth_expires, attrs: {} }, 'manual', user);
-  return r;
+  let invite = null;
+  if (r.created && access !== 'none') {
+    const w = db.get('SELECT * FROM workers WHERE id=? AND tenant_id=?', r.id, t);
+    invite = await WorkerPortal.inviteWorker(t, w, user, { role: access });
+  }
+  return { ...r, ...(invite ? { invite } : {}) };
 });
 // Adds or changes a worker's email, so document requests can reach them. HR and administrators only,
 // like adding a worker. The address itself stays out of the audit log, which cannot be edited later.
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-add('POST', '/api/workers/:id/email', ({ t, user, p, body }) => {
+add('POST', '/api/workers/:id/email', async ({ t, user, p, body }) => {
   edit(user); if (!P.isAdmin(user) && user.role !== 'hr') throw new HttpError(403, 'HR or administrator role required.');
   const w = db.get('SELECT * FROM workers WHERE id=? AND tenant_id=?', p.id, t); if (!w) throw new HttpError(404, 'Worker not found.');
   const email = String(body.email || '').trim();
@@ -276,7 +295,14 @@ add('POST', '/api/workers/:id/email', ({ t, user, p, body }) => {
   db.update('workers', w.id, { email, updated_at: clock.iso() });
   P.audit(t, 'WORKER_UPDATED', w.name, w.email ? 'Email address changed.' : 'Email address added. Document requests can now reach them.', user);
   P.enqueue(t, 'evaluate_subject', { type: 'worker', id: w.id, trigger: 'worker_updated' }, { dedupe: `eval:worker:${w.id}` });
-  return { ok: true, email, changed: true };
+  const invite = await WorkerPortal.inviteWorker(t, { ...w, email }, user);
+  return { ok: true, email, changed: true, invite };
+});
+add('POST', '/api/workers/:id/invite', async ({ t, user, p }) => {
+  edit(user); if (!P.isAdmin(user) && user.role !== 'hr') throw new HttpError(403, 'HR or administrator role required.');
+  const w = db.get('SELECT * FROM workers WHERE id=? AND tenant_id=?', p.id, t); if (!w) throw new HttpError(404, 'Worker not found.');
+  if (!w.email) throw new HttpError(400, 'Add an email address for this worker first.');
+  return WorkerPortal.inviteWorker(t, w, user, { resend: true });
 });
 add('POST', '/api/workers/:id/assignment', ({ t, user, p, body }) => {
   edit(user); const w = db.get('SELECT * FROM workers WHERE id=? AND tenant_id=?', p.id, t); if (!w) throw new HttpError(404, 'Worker not found.');
@@ -580,8 +606,38 @@ add('POST', '/api/me/password', ({ t, user, body, sid }) => {
   passwordAttempts.delete(user.id);
   P.audit(t, 'PASSWORD_CHANGED', user.email, 'Changed their own password. Signed out on other devices.', user);
   return { ok: true };
-});
-add('GET', '/api/owners', ({ t }) => db.all('SELECT id,name,role FROM users WHERE tenant_id=? AND disabled_at IS NULL ORDER BY name', t));
+}, { employee: true });
+add('GET', '/api/owners', ({ t }) => db.all("SELECT id,name,role FROM users WHERE tenant_id=? AND disabled_at IS NULL AND role!='worker' ORDER BY name", t));
+
+// ---- employee self-service portal
+add('GET', '/api/employee/dashboard', ({ t, user }) => WorkerPortal.dashboard(t, user), { employee: true });
+add('POST', '/api/employee/evidence', async ({ t, user, body }) => {
+  const w = WorkerPortal.workerForUser(t, user);
+  const ev = await Ev.intake(t, { subject_type: 'worker', subject_id: w.id, control_key: body.control_key || null, ...file(body), source: 'employee_portal' }, { name: w.name });
+  E.evaluateById(t, 'worker', w.id, 'evidence_received');
+  return uploadResult(t, ev);
+}, { employee: true });
+add('GET', '/api/employee/evidence/:id/preview', async ({ t, user, p, q, res }) => {
+  const w = WorkerPortal.workerForUser(t, user);
+  const e = db.get("SELECT * FROM evidence WHERE id=? AND tenant_id=? AND subject_type='worker' AND subject_id=? AND restricted=0", p.id, t, w.id);
+  if (!e) throw new HttpError(404, 'Evidence not found.');
+  if (!e.stored_path) throw new HttpError(404, 'Demo evidence has no file.');
+  let data;
+  try { data = await Ev.readFile(e); } catch (err) { console.error('[storage]', err.message); throw new HttpError(503, 'The document could not be read from storage.'); }
+  const view = await docread.preview(data, e.mime, e.filename, { pictures: q.get('pictures') === '1' });
+  if (!view) throw new HttpError(415, 'Aegis cannot show this file. Download it to open it.');
+  if (view.type === 'text') return { text: view.text, pictures: view.pictures || 0 };
+  res.writeHead(200, { 'content-type': view.mediaType || 'image/jpeg', 'cache-control': 'private, max-age=300', 'content-disposition': 'inline' }); res.end(view.data); return res;
+}, { employee: true });
+add('GET', '/api/employee/evidence/:id/file', async ({ t, user, p, res }) => {
+  const w = WorkerPortal.workerForUser(t, user);
+  const e = db.get("SELECT * FROM evidence WHERE id=? AND tenant_id=? AND subject_type='worker' AND subject_id=? AND restricted=0", p.id, t, w.id);
+  if (!e) throw new HttpError(404, 'Evidence not found.');
+  if (!e.stored_path) throw new HttpError(404, 'Demo evidence has no file.');
+  let data;
+  try { data = await Ev.readFile(e); } catch (err) { console.error('[storage]', err.message); throw new HttpError(503, 'The document could not be read from storage.'); }
+  res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${e.filename.replace(/[^\w.\-]/g, '_')}"` }); res.end(data); return res;
+}, { employee: true });
 add('POST', '/api/digest/send', async ({ t, user }) => {
   P.assertAdmin(user);
   W.requireVerified(t);

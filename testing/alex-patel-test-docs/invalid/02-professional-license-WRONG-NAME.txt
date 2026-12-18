@@ -1,0 +1,6 @@
+Registered Nurse Professional License
+Name: Jordan Example
+License Number: RN-999000
+State: CA
+Issued Date: 2025-05-01
+Expiration Date: 2029-05-01

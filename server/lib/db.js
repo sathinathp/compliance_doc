@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS submission_tokens(token_hash TEXT PRIMARY KEY, tenant_id TEXT, case_id TEXT, expires_at TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS ai_calls(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, seq INT NOT NULL, ts TEXT, purpose TEXT, subject_type TEXT, subject_id TEXT, subject_name TEXT, about TEXT, actor TEXT, provider TEXT, model TEXT, fallback INT DEFAULT 0, outcome TEXT, reason TEXT, sent_kind TEXT, sent_bytes INT DEFAULT 0, duration_ms INT, input_tokens INT, output_tokens INT, attempts_json TEXT, prev_hash TEXT, hash TEXT, UNIQUE(tenant_id,seq));
 CREATE TABLE IF NOT EXISTS worker_links(token_hash TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, worker_id TEXT NOT NULL, expires_at TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS worker_invites(token_hash TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), worker_id TEXT NOT NULL REFERENCES workers(id), user_id TEXT NOT NULL REFERENCES users(id), expires_at TEXT NOT NULL, used_at TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, source TEXT, external_id TEXT, type TEXT, payload_json TEXT, status TEXT, received_at TEXT, processed_at TEXT, error TEXT, UNIQUE(tenant_id,source,external_id));
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, tenant_id TEXT, type TEXT, payload_json TEXT, run_at TEXT, status TEXT, attempts INT DEFAULT 0, max_attempts INT DEFAULT 5, last_error TEXT, dedupe_key TEXT, locked_at TEXT, created_at TEXT, finished_at TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_job ON jobs(dedupe_key) WHERE dedupe_key IS NOT NULL AND status IN ('queued','running');
@@ -80,8 +81,13 @@ CREATE INDEX IF NOT EXISTS ix_chat_retention ON chat_messages(tenant_id,created_
 
 // Accounts can be switched off (deactivated) without deleting them, so their history stays readable.
 function migrateUsers() {
-  if (mode === 'pg') { exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled_at TEXT'); return; }
-  if (!all('PRAGMA table_info(users)').some((column) => column.name === 'disabled_at')) exec('ALTER TABLE users ADD COLUMN disabled_at TEXT');
+  if (mode === 'pg') {
+    exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled_at TEXT; ALTER TABLE users ADD COLUMN IF NOT EXISTS worker_id TEXT;');
+    return;
+  }
+  const have = new Set(all('PRAGMA table_info(users)').map((column) => column.name));
+  if (!have.has('disabled_at')) exec('ALTER TABLE users ADD COLUMN disabled_at TEXT');
+  if (!have.has('worker_id')) exec('ALTER TABLE users ADD COLUMN worker_id TEXT');
 }
 // Duplicate tracking on evidence: covered_by points a duplicate at the accepted copy of the same
 // document, coverable says a later accepted copy may cover it, copies_json lists re-uploads of the same file.

@@ -66,12 +66,13 @@ const idle = () => busy || Promise.resolve();
 const recoverStale = () => db.run(`UPDATE jobs SET status='queued' WHERE status='running'`);
 
 // ---- permissions
-const ROLE_PACKS = { admin: ['*'], hr: ['onboarding'], healthcare_compliance: ['healthcare'], immigration_owner: ['immigration'], finance: ['payroll'], viewer: [] };
-const ROLE_LABEL = { admin: 'Administrator', hr: 'HR', healthcare_compliance: 'Healthcare compliance', immigration_owner: 'Immigration owner', finance: 'Payroll / finance', viewer: 'Read only' };
+const ROLE_PACKS = { admin: ['*'], hr: ['onboarding'], healthcare_compliance: ['healthcare'], immigration_owner: ['immigration'], finance: ['payroll'], viewer: [], worker: [] };
+const ROLE_LABEL = { admin: 'Administrator', hr: 'HR', healthcare_compliance: 'Healthcare compliance', immigration_owner: 'Immigration owner', finance: 'Payroll / finance', viewer: 'Read only', worker: 'Employee' };
 const canPack = (u, pack) => u.type === 'system' || ROLE_PACKS[u.role]?.includes('*') || ROLE_PACKS[u.role]?.includes(pack);
 const canSeeRestricted = (u) => u.type === 'system' || ['admin', 'immigration_owner'].includes(u.role);
 const isAdmin = (u) => u.role === 'admin';
+const isWorker = (u) => u.role === 'worker';
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const assertPack = (u, pack) => { if (!canPack(u, pack)) throw new HttpError(403, `Your role cannot act on the ${pack} pack.`); };
 const assertAdmin = (u) => { if (!isAdmin(u)) throw new HttpError(403, 'Administrator role required.'); };
-module.exports = { SYSTEM, audit, verifyAudit, bump, counter, on, enqueue, loop, drain, idle, recoverStale, ROLE_PACKS, ROLE_LABEL, canPack, canSeeRestricted, isAdmin, assertPack, assertAdmin, HttpError };
+module.exports = { SYSTEM, audit, verifyAudit, bump, counter, on, enqueue, loop, drain, idle, recoverStale, ROLE_PACKS, ROLE_LABEL, canPack, canSeeRestricted, isAdmin, isWorker, assertPack, assertAdmin, HttpError };
